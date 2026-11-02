@@ -527,9 +527,9 @@
                         name="date_end"
                         id="date_end"
                         value="{{ old('date_end') }}"
-                        min="{{ now()->gte(\Carbon\Carbon::create(2026, 11, 1))
+                        {{-- min="{{ now()->gte(\Carbon\Carbon::create(2026, 11, 1))
                             ? now()->startOfMonth()->toDateString()
-                            : '' }}"
+                            : '' }}" --}}
                         class="
                             w-full
                             mt-2
@@ -779,7 +779,9 @@
         // Mulai November 2026, tanggal minimal adalah
         // tanggal 1 pada bulan berjalan.
         // =================================================
-        const today = new Date();
+
+        Tutup sementara
+        /**const today = new Date();
         const batasMulai = new Date(2026, 10, 1);
 
         const dateStart = document.getElementById('date_start');
@@ -798,7 +800,10 @@
 
             dateStart.setAttribute('min', minDateString);
             dateEnd.setAttribute('min', minDateString);
-        }
+        }**/
+
+        const dateStart = document.getElementById('date_start');
+        const dateEnd = document.getElementById('date_end');
 
         // =================================================
         // ELEMEN FORM

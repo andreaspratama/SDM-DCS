@@ -121,6 +121,7 @@ Route::prefix('admin')
         Route::get('/annual-leave', [AnnualLeaveAdminController::class, 'index'])->name('annualLeaveAdmin.index');
         Route::post('/annual-leave', [AnnualLeaveAdminController::class, 'update'])->name('annualLeaveAdmin.update');
         Route::get('/annual-leave/statistics', [AnnualLeaveAdminController::class, 'statistics'])->name('annualLeaveAdmin.statistics');
+        Route::get('/annual-leave/statistics/{employee}/history', [AnnualLeaveAdminController::class, 'history'])->name('annualLeaveAdmin.history');
 
         // KELOLA PERIODE TAHUN AJARAN CUTI TAHUNAN
         Route::get('/annual-leave/periods', [AnnualLeaveAdminController::class, 'periods'])->name('annualLeaveAdmin.periods');

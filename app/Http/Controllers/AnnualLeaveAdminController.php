@@ -61,7 +61,7 @@ class AnnualLeaveAdminController extends Controller
                 'eligibilities'
             )
         );
-    }
+    }    
     
     public function update(Request $request)
     {
@@ -73,11 +73,24 @@ class AnnualLeaveAdminController extends Controller
                 'integer',
                 'exists:leave_periods,id',
             ],
+
+            // Pegawai yang berhak mendapat cuti tahunan.
             'employee_ids' => [
                 'nullable',
                 'array',
             ],
             'employee_ids.*' => [
+                'integer',
+                'distinct',
+                'exists:employees,id',
+            ],
+
+            // Pegawai yang tetap bekerja saat libur semester.
+            'school_holiday_employee_ids' => [
+                'nullable',
+                'array',
+            ],
+            'school_holiday_employee_ids.*' => [
                 'integer',
                 'distinct',
                 'exists:employees,id',
@@ -91,9 +104,24 @@ class AnnualLeaveAdminController extends Controller
             ->unique()
             ->values();
 
-        DB::transaction(function () use ($period, $employeeIds) {
-            // Nonaktifkan hak cuti yang tidak dipilih,
-            // hanya pada periode yang sedang diedit.
+        $schoolHolidayEmployeeIds = collect(
+            $validated['school_holiday_employee_ids'] ?? []
+        )
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        DB::transaction(function () use (
+            $period,
+            $employeeIds,
+            $schoolHolidayEmployeeIds
+        ) {
+
+            // =============================================
+            // 1. RESET HAK CUTI TAHUNAN
+            // Hanya periode yang sedang diedit.
+            // =============================================
+
             EmployeeAnnualLeave::where(
                 'leave_period_id',
                 $period->id
@@ -101,12 +129,26 @@ class AnnualLeaveAdminController extends Controller
                 'is_eligible' => false,
             ]);
 
-            // Aktifkan hak cuti untuk pegawai yang dipilih.
+            // =============================================
+            // 2. RESET STATUS BEKERJA SAAT LIBUR SEMESTER
+            // =============================================
+
+            EmployeeAnnualLeave::where(
+                'leave_period_id',
+                $period->id
+            )->update([
+                'works_during_school_holidays' => false,
+            ]);
+
+            // =============================================
+            // 3. AKTIFKAN HAK CUTI PEGAWAI TERPILIH
+            // =============================================
+
             foreach ($employeeIds as $employeeId) {
+
                 $employee = Employee::where('is_active', true)
                     ->find($employeeId);
 
-                // Abaikan pegawai yang sudah tidak aktif.
                 if (!$employee) {
                     continue;
                 }
@@ -122,6 +164,32 @@ class AnnualLeaveAdminController extends Controller
                     ]
                 );
             }
+
+            // =============================================
+            // 4. AKTIFKAN PENGATURAN PEGAWAI BEKERJA
+            // SAAT LIBUR SEMESTER
+            // =============================================
+
+            foreach ($schoolHolidayEmployeeIds as $employeeId) {
+
+                $employee = Employee::where('is_active', true)
+                    ->find($employeeId);
+
+                if (!$employee) {
+                    continue;
+                }
+
+                EmployeeAnnualLeave::updateOrCreate(
+                    [
+                        'employee_id' => $employee->id,
+                        'leave_period_id' => $period->id,
+                    ],
+                    [
+                        'allowance_days' => 17,
+                        'works_during_school_holidays' => true,
+                    ]
+                );
+            }
         });
 
         return redirect()
@@ -130,7 +198,7 @@ class AnnualLeaveAdminController extends Controller
             ])
             ->with(
                 'success',
-                'Pengaturan hak cuti pegawai untuk ' .
+                'Pengaturan hak cuti dan jadwal kerja libur semester untuk ' .
                 $period->name .
                 ' berhasil disimpan.'
             );
@@ -237,6 +305,103 @@ class AnnualLeaveAdminController extends Controller
                 'success',
                 'Periode ' . $period->name . ' berhasil diaktifkan. Periode sebelumnya tetap tersimpan.'
             );
+    }
+
+    public function history(Request $request, Employee $employee)
+    {
+        $this->ensureAdmin();
+
+        // Ambil seluruh periode, baik aktif maupun tidak aktif.
+        $periods = LeavePeriod::query()
+            ->orderByDesc('start_date')
+            ->orderByDesc('id')
+            ->get();
+
+        $activePeriod = LeavePeriod::where('is_active', true)->first();
+
+        // Tentukan periode berdasarkan pilihan pengguna.
+        $requestedPeriodId = $request->query('period_id');
+
+        $period = $requestedPeriodId
+            ? $periods->firstWhere('id', (int) $requestedPeriodId)
+            : $activePeriod;
+
+        if (!$period) {
+            $period = $activePeriod;
+        }
+
+        abort_unless($period, 404, 'Periode cuti tidak ditemukan.');
+
+        // Cari hak cuti pegawai pada periode terpilih.
+        // Jika belum ada, halaman tetap dapat dibuka.
+        $entitlement = EmployeeAnnualLeave::where('employee_id', $employee->id)
+            ->where('leave_period_id', $period->id)
+            ->first();
+
+        // Ambil riwayat pengajuan Cuti Tahunan pada periode tersebut.
+        $history = DB::table('attendance_permissions as ap')
+            ->leftJoin(
+                'annual_leave_transactions as t',
+                function ($join) {
+                    $join->on('t.attendance_permission_id', '=', 'ap.id')
+                        ->where('t.type', '=', 'debit');
+                }
+            )
+            ->where('ap.employee_id', $employee->id)
+            ->where('ap.type', 'Cuti Tahunan')
+            ->whereDate('ap.date_start', '<=', $period->end_date)
+            ->whereDate('ap.date_end', '>=', $period->start_date)
+            ->select(
+                'ap.id',
+                'ap.date_start',
+                'ap.date_end',
+                'ap.status',
+                'ap.approval_note',
+                'ap.created_at',
+                't.days as days_deducted',
+                't.description as transaction_description'
+            )
+            ->orderByDesc('ap.date_start')
+            ->orderByDesc('ap.id')
+            ->get();
+
+        // Jika belum ada data hak cuti, gunakan nilai awal 0.
+        $allowance = $entitlement
+            ? (int) $entitlement->allowance_days
+            : 0;
+
+        $used = 0;
+        $credit = 0;
+
+        // Hitung transaksi hanya jika data hak cuti tersedia.
+        if ($entitlement) {
+            $used = (int) DB::table('annual_leave_transactions')
+                ->where('employee_annual_leave_id', $entitlement->id)
+                ->where('type', 'debit')
+                ->sum('days');
+
+            $credit = (int) DB::table('annual_leave_transactions')
+                ->where('employee_annual_leave_id', $entitlement->id)
+                ->where('type', 'credit')
+                ->sum('days');
+        }
+
+        $remaining = $allowance - $used + $credit;
+
+        return view(
+            'pages.absensi.annual-leave-history',
+            compact(
+                'employee',
+                'period',
+                'periods',
+                'history',
+                'allowance',
+                'used',
+                'credit',
+                'remaining',
+                'entitlement'
+            )
+        );
     }
 
     private function ensureAdmin(): void
@@ -359,5 +524,27 @@ class AnnualLeaveAdminController extends Controller
                 'stats'
             )
         );
+    }
+
+    public function isSchoolHoliday(
+        Employee $employee,
+        $tanggal
+    ): bool {
+
+        $date = Carbon::parse($tanggal)->toDateString();
+
+        $unitId = $this->employeeUnitService->getUnitId(
+            $employee,
+            $date
+        );
+
+        $calendar = $this->workCalendar->getCalendar(
+            $date,
+            $unitId
+        );
+
+        return $calendar !== null
+            && $calendar->type === 'libur_gk'
+            && !(bool) $calendar->is_workday;
     }
 }

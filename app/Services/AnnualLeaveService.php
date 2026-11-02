@@ -42,14 +42,19 @@ class AnnualLeaveService
     /**
      * Menghitung hari kerja dalam rentang tanggal cuti.
      *
-     * Jadwal diperiksa per tanggal menggunakan
-     * EmployeeScheduleService yang sudah ada.
+     * Pegawai yang ditandai tetap bekerja saat libur semester:
+     * - Libur_gk dihitung Senin-Jumat.
+     * - Sabtu dan Minggu tidak dihitung pada libur_gk.
+     * - Libur nasional dan libur lainnya tetap libur.
+     * - Hari kerja normal tetap mengikuti jadwal pegawai.
      */
     public function countWorkingDays(
         Employee $employee,
         string $startDate,
-        string $endDate
+        string $endDate,
+        bool $worksDuringSchoolHolidays = false
     ): int {
+
         $start = Carbon::parse($startDate)->startOfDay();
         $end = Carbon::parse($endDate)->startOfDay();
 
@@ -64,6 +69,35 @@ class AnnualLeaveService
         $date = $start->copy();
 
         while ($date->lte($end)) {
+
+            // =============================================
+            // KHUSUS PEGAWAI YANG TETAP BEKERJA
+            // SAAT LIBUR SEMESTER
+            // =============================================
+
+            if (
+                $worksDuringSchoolHolidays
+                && $this->scheduleService->isSchoolHoliday(
+                    $employee,
+                    $date
+                )
+            ) {
+
+                // Senin sampai Jumat saja.
+                // Tidak memperhitungkan Sabtu dan Minggu.
+                if ($date->dayOfWeekIso <= 5) {
+                    $total++;
+                }
+
+                $date->addDay();
+
+                continue;
+            }
+
+            // =============================================
+            // HARI KERJA NORMAL
+            // =============================================
+
             if (
                 $this->scheduleService->getSchedule(
                     $employee,
@@ -140,15 +174,20 @@ class AnnualLeaveService
             ]);
         }
 
+        // Pengaturan khusus per pegawai.
+        $worksDuringSchoolHolidays =
+            (bool) $entitlement->works_during_school_holidays;
+
         $days = $this->countWorkingDays(
             $employee,
             $start->toDateString(),
-            $end->toDateString()
+            $end->toDateString(),
+            $worksDuringSchoolHolidays
         );
 
         if ($days < 1) {
             throw ValidationException::withMessages([
-                'date_start' => 'Rentang tanggal yang dipilih tidak memiliki hari kerja berdasarkan jadwal pegawai.',
+                'date_start' => 'Rentang tanggal yang dipilih tidak memiliki hari kerja berdasarkan jadwal dan pengaturan cuti pegawai.',
             ]);
         }
 

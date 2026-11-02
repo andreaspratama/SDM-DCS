@@ -19,72 +19,178 @@ class EmployeeScheduleService
     }
 
 
-public function getSchedule(
-    Employee $employee,
-    $tanggal
-): ?array {
+    public function getSchedule(
+        Employee $employee,
+        $tanggal,
+        bool $allowSchoolHoliday = false
+    ): ?array {
 
-    // =====================================================
-    // NORMALISASI TANGGAL
-    // =====================================================
-    $date = Carbon::parse($tanggal)->toDateString();
+        // =====================================================
+        // NORMALISASI TANGGAL
+        // =====================================================
+        $date = Carbon::parse($tanggal)->toDateString();
 
-    // =====================================================
-    // UNIT PEGAWAI PADA TANGGAL TERSEBUT
-    // =====================================================
-    $unitId =
-        $this->employeeUnitService
-            ->getUnitId(
-                $employee,
-                $date
-            );
+        // =====================================================
+        // UNIT PEGAWAI PADA TANGGAL TERSEBUT
+        // =====================================================
+        $unitId =
+            $this->employeeUnitService
+                ->getUnitId(
+                    $employee,
+                    $date
+                );
 
-    // =====================================================
-    // KALDIK
-    // =====================================================
-    $calendarStatus =
-        $this->workCalendar
-            ->isWorkday(
-                $date,
-                $unitId
-            );
+        // =====================================================
+        // KALDIK
+        // =====================================================
 
-    // Secara eksplisit libur
-    if ($calendarStatus === false) {
-        return null;
-    }
+        $calendar = $this->workCalendar->getCalendar(
+            $date,
+            $unitId
+        );
 
-    $tanggalCarbon =
-        Carbon::parse($date);
+        $calendarStatus = $calendar
+            ? (bool) $calendar->is_workday
+            : null;
 
-    // =====================================================
-    // 1. JADWAL KHUSUS PEGAWAI
-    //
-    // Sudah eager-loaded oleh controller
-    // =====================================================
-    $specialSchedule =
-        $employee
-            ->employeeWorkSchedules
-            ->filter(function ($schedule) use ($date) {
+        // =====================================================
+        // IZIN KHUSUS UNTUK PERHITUNGAN CUTI
+        // =====================================================
 
-                return
-                    $schedule->tanggal_mulai
-                        ->toDateString()
-                    <= $date
+        // Hanya libur semester libur_gk yang boleh
+        // dilewati oleh pegawai dengan pengaturan khusus.
 
-                    &&
+        $isSchoolHoliday = (
+            $calendarStatus === false
+            && $calendar
+            && $calendar->type === 'libur_gk'
+        );
 
-                    $schedule->tanggal_selesai
-                        ->toDateString()
-                    >= $date;
-            })
-            ->sortByDesc('id')
-            ->first();
+        // Jika kalender menyatakan libur:
+        // - Rekap absensi tetap menolak hari tersebut.
+        // - Perhitungan cuti boleh melewatinya hanya
+        //   jika pengaturan pegawai mengizinkan.
 
-    if ($specialSchedule) {
+        if (
+            $calendarStatus === false
+            && !(
+                $allowSchoolHoliday
+                && $isSchoolHoliday
+            )
+        ) {
+            return null;
+        }
+
+        $tanggalCarbon =
+            Carbon::parse($date);
+
+        // =====================================================
+        // 1. JADWAL KHUSUS PEGAWAI
+        //
+        // Sudah eager-loaded oleh controller
+        // =====================================================
+        $specialSchedule =
+            $employee
+                ->employeeWorkSchedules
+                ->filter(function ($schedule) use ($date) {
+
+                    return
+                        $schedule->tanggal_mulai
+                            ->toDateString()
+                        <= $date
+
+                        &&
+
+                        $schedule->tanggal_selesai
+                            ->toDateString()
+                        >= $date;
+                })
+                ->sortByDesc('id')
+                ->first();
+
+        if ($specialSchedule) {
+
+            $day =
+                $specialSchedule
+                    ->days
+                    ->firstWhere(
+                        'hari',
+                        $tanggalCarbon->dayOfWeekIso
+                    );
+
+            if (
+                !$day
+                ||
+                $day->is_libur
+            ) {
+                return null;
+            }
+
+            return [
+                'jam_masuk' =>
+                    $day->jam_masuk,
+
+                'jam_pulang' =>
+                    $day->jam_pulang,
+
+                'sumber' =>
+                    'khusus',
+
+                'schedule_id' =>
+                    $specialSchedule->id,
+
+                'is_school_holiday' => 
+                    $isSchoolHoliday,
+            ];
+        }
+
+        // =====================================================
+        // 2. JADWAL BERDASARKAN HISTORI UNIT
+        //
+        // Sudah eager-loaded
+        // =====================================================
+        $history =
+            $employee
+                ->unitHistories
+                ->filter(function ($history) use ($date) {
+
+                    return
+                        $history->tanggal_mulai
+                            ->toDateString()
+                        <= $date
+
+                        &&
+
+                        (
+                            is_null(
+                                $history->tanggal_selesai
+                            )
+
+                            ||
+
+                            $history->tanggal_selesai
+                                ->toDateString()
+                            >= $date
+                        );
+                })
+                ->sortByDesc(
+                    'tanggal_mulai'
+                )
+                ->first();
+
+        // =====================================================
+        // 3. JADWAL DASAR
+        // =====================================================
+        $baseSchedule =
+            $history?->workSchedule
+            ?: $employee->workSchedule;
+
+        if (!$baseSchedule) {
+            return null;
+        }
 
         $day =
-            $specialSchedule
+            $baseSchedule
                 ->days
                 ->firstWhere(
                     'hari',
@@ -107,88 +213,41 @@ public function getSchedule(
                 $day->jam_pulang,
 
             'sumber' =>
-                'khusus',
+                $history
+                    ? 'histori'
+                    : 'dasar',
 
             'schedule_id' =>
-                $specialSchedule->id,
+                $baseSchedule->id,
         ];
     }
 
-    // =====================================================
-    // 2. JADWAL BERDASARKAN HISTORI UNIT
-    //
-    // Sudah eager-loaded
-    // =====================================================
-    $history =
-        $employee
-            ->unitHistories
-            ->filter(function ($history) use ($date) {
+    /**
+     * Memeriksa apakah tanggal merupakan libur semester.
+     *
+     * Hanya kalender dengan:
+     * is_workday = false
+     * type = libur_gk
+     */
+    public function isSchoolHoliday(
+        Employee $employee,
+        $tanggal
+    ): bool {
 
-                return
-                    $history->tanggal_mulai
-                        ->toDateString()
-                    <= $date
+        $date = Carbon::parse($tanggal)->toDateString();
 
-                    &&
+        $unitId = $this->employeeUnitService->getUnitId(
+            $employee,
+            $date
+        );
 
-                    (
-                        is_null(
-                            $history->tanggal_selesai
-                        )
+        $calendar = $this->workCalendar->getCalendar(
+            $date,
+            $unitId
+        );
 
-                        ||
-
-                        $history->tanggal_selesai
-                            ->toDateString()
-                        >= $date
-                    );
-            })
-            ->sortByDesc(
-                'tanggal_mulai'
-            )
-            ->first();
-
-    // =====================================================
-    // 3. JADWAL DASAR
-    // =====================================================
-    $baseSchedule =
-        $history?->workSchedule
-        ?: $employee->workSchedule;
-
-    if (!$baseSchedule) {
-        return null;
+        return $calendar !== null
+            && $calendar->type === 'libur_gk'
+            && $calendar->is_workday === false;
     }
-
-    $day =
-        $baseSchedule
-            ->days
-            ->firstWhere(
-                'hari',
-                $tanggalCarbon->dayOfWeekIso
-            );
-
-    if (
-        !$day
-        ||
-        $day->is_libur
-    ) {
-        return null;
-    }
-
-    return [
-        'jam_masuk' =>
-            $day->jam_masuk,
-
-        'jam_pulang' =>
-            $day->jam_pulang,
-
-        'sumber' =>
-            $history
-                ? 'histori'
-                : 'dasar',
-
-        'schedule_id' =>
-            $baseSchedule->id,
-    ];
-}
 }

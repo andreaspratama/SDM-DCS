@@ -4467,91 +4467,93 @@ class AbsensiController extends Controller
             ]
         );
 
-        // =====================================================
-        // BATAS TANGGAL IZIN
-        //
-        // Mulai November 2026:
-        // tidak boleh mengajukan izin untuk bulan sebelumnya.
-        //
-        // Contoh:
-        // 10 November 2026 -> minimal 1 November 2026
-        // 10 Desember 2026 -> minimal 1 Desember 2026
-        //
-        // September & Oktober 2026 tetap tidak dibatasi.
-        // =====================================================
+        // SEMENTARA DITUTUP DULU
 
-        $today =
-            \Carbon\Carbon::today();
+        // // =====================================================
+        // // BATAS TANGGAL IZIN
+        // //
+        // // Mulai November 2026:
+        // // tidak boleh mengajukan izin untuk bulan sebelumnya.
+        // //
+        // // Contoh:
+        // // 10 November 2026 -> minimal 1 November 2026
+        // // 10 Desember 2026 -> minimal 1 Desember 2026
+        // //
+        // // September & Oktober 2026 tetap tidak dibatasi.
+        // // =====================================================
 
-        $permissionRestrictionStart =
-            \Carbon\Carbon::create(
-                2026,
-                11,
-                1
-            );
+        // $today =
+        //     \Carbon\Carbon::today();
 
-
-        if (
-            $today->greaterThanOrEqualTo(
-                $permissionRestrictionStart
-            )
-        ) {
-
-            $minimumDate =
-                $today->copy()->startOfMonth();
+        // $permissionRestrictionStart =
+        //     \Carbon\Carbon::create(
+        //         2026,
+        //         11,
+        //         1
+        //     );
 
 
-            $dateStart =
-                \Carbon\Carbon::parse(
-                    $validated['date_start']
-                );
+        // if (
+        //     $today->greaterThanOrEqualTo(
+        //         $permissionRestrictionStart
+        //     )
+        // ) {
+
+        //     $minimumDate =
+        //         $today->copy()->startOfMonth();
 
 
-            if (
-                $dateStart->lt(
-                    $minimumDate
-                )
-            ) {
-
-                return back()
-                    ->withErrors([
-                        'date_start' =>
-                            'Mulai November 2026, pengajuan izin tidak dapat dilakukan untuk bulan sebelumnya. Silakan pilih tanggal pada bulan berjalan atau bulan setelahnya.',
-                    ])
-                    ->withInput();
-            }
+        //     $dateStart =
+        //         \Carbon\Carbon::parse(
+        //             $validated['date_start']
+        //         );
 
 
-            // Untuk izin beberapa hari,
-            // tanggal selesai juga tidak boleh mundur
-            // melewati bulan berjalan.
-            if (
-                !$isPartialPermission
-                &&
-                !empty($validated['date_end'])
-            ) {
+        //     if (
+        //         $dateStart->lt(
+        //             $minimumDate
+        //         )
+        //     ) {
 
-                $dateEnd =
-                    \Carbon\Carbon::parse(
-                        $validated['date_end']
-                    );
+        //         return back()
+        //             ->withErrors([
+        //                 'date_start' =>
+        //                     'Mulai November 2026, pengajuan izin tidak dapat dilakukan untuk bulan sebelumnya. Silakan pilih tanggal pada bulan berjalan atau bulan setelahnya.',
+        //             ])
+        //             ->withInput();
+        //     }
 
 
-                if (
-                    $dateEnd->lt(
-                        $minimumDate
-                    )
-                ) {
+        //     // Untuk izin beberapa hari,
+        //     // tanggal selesai juga tidak boleh mundur
+        //     // melewati bulan berjalan.
+        //     if (
+        //         !$isPartialPermission
+        //         &&
+        //         !empty($validated['date_end'])
+        //     ) {
 
-                    return back()
-                        ->withErrors([
-                            'date_end' =>
-                                'Tanggal selesai tidak boleh berada pada bulan sebelum bulan berjalan.',
-                        ])
-                        ->withInput();
-                }
-            }
-        }
+        //         $dateEnd =
+        //             \Carbon\Carbon::parse(
+        //                 $validated['date_end']
+        //             );
+
+
+        //         if (
+        //             $dateEnd->lt(
+        //                 $minimumDate
+        //             )
+        //         ) {
+
+        //             return back()
+        //                 ->withErrors([
+        //                     'date_end' =>
+        //                         'Tanggal selesai tidak boleh berada pada bulan sebelum bulan berjalan.',
+        //                 ])
+        //                 ->withInput();
+        //         }
+        //     }
+        // }
 
         // =====================================================
         // CEK EMPLOYEE SESUAI UNIT TOKEN

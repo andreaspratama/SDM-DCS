@@ -167,6 +167,7 @@
                                     <th class="text-center">Terpakai</th>
                                     <th class="text-center">Sisa</th>
                                     <th style="min-width: 190px;">Penggunaan</th>
+                                    <th class="text-center" style="min-width: 150px;">Riwayat</th>
                                 </tr>
                             </thead>
 
@@ -217,7 +218,7 @@
 
                                         <td>
                                             <span class="leave-unit-badge">
-                                                {{ $employee->nama ?: '-' }}
+                                                {{ $employee->nama_unit ?: '-' }}
                                             </span>
                                         </td>
 
@@ -268,10 +269,34 @@
                                                 hari
                                             </div>
                                         </td>
+                                        <td class="text-center">
+                                            <a href="{{ route('annualLeaveAdmin.history', [
+                                                'employee' => $employee->employee_id,
+                                                'period_id' => $selectedPeriodId,
+                                            ]) }}"
+                                            style="
+                                                    display:inline-flex;
+                                                    align-items:center;
+                                                    justify-content:center;
+                                                    gap:7px;
+                                                    padding:9px 13px;
+                                                    border-radius:9px;
+                                                    background:#eff6ff;
+                                                    color:#1d4ed8;
+                                                    border:1px solid #bfdbfe;
+                                                    font-size:13px;
+                                                    font-weight:800;
+                                                    text-decoration:none;
+                                                    white-space:nowrap;
+                                            ">
+                                                <i class="fas fa-history"></i>
+                                                Riwayat Cuti
+                                            </a>
+                                        </td>
                                     </tr>
                                 @empty
                                     <tr id="leaveEmptyRow">
-                                        <td colspan="7">
+                                        <td colspan="8">
                                             <div class="leave-empty-state">
                                                 <div class="leave-empty-icon">
                                                     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">

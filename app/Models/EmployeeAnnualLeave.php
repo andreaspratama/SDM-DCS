@@ -13,6 +13,7 @@ class EmployeeAnnualLeave extends Model
         'leave_period_id',
         'allowance_days',
         'is_eligible',
+        'works_during_school_holidays',
         'notes',
     ];
 
@@ -21,6 +22,7 @@ class EmployeeAnnualLeave extends Model
         return [
             'allowance_days' => 'integer',
             'is_eligible' => 'boolean',
+            'works_during_school_holidays' => 'boolean',
         ];
     }
 

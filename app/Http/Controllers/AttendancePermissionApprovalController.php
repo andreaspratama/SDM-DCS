@@ -134,7 +134,8 @@ class AttendancePermissionApprovalController extends Controller
                         $days = $annualLeaveService->countWorkingDays(
                             $employee,
                             $lockedPermission->date_start,
-                            $lockedPermission->date_end
+                            $lockedPermission->date_end,
+                            (bool) $entitlement->works_during_school_holidays
                         );
 
                         if ($days < 1) {

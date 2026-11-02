@@ -92,17 +92,40 @@
             @else
 
                 @php
+                    // Pegawai yang sudah memiliki hak cuti
                     $eligibleIds = $eligibilities
-                        ->filter(fn ($item) => $item->is_eligible)
+                        ->filter(fn ($item) => (bool) $item->is_eligible)
                         ->keys()
                         ->map(fn ($id) => (string) $id)
                         ->all();
 
-                    $checkedIds = collect(old('employee_ids', $eligibleIds))
+                    // Mempertahankan pilihan saat validasi gagal
+                    $checkedIds = collect(
+                        session()->has('_old_input')
+                            ? old('employee_ids', [])
+                            : $eligibleIds
+                    )
+                        ->map(fn ($id) => (string) $id)
+                        ->all();
+
+                    // Pegawai yang tetap bekerja saat libur semester
+                    $schoolHolidayEligibleIds = $eligibilities
+                        ->filter(fn ($item) => (bool) $item->works_during_school_holidays)
+                        ->keys()
+                        ->map(fn ($id) => (string) $id)
+                        ->all();
+
+                    // Mempertahankan pilihan pegawai libur semester
+                    $schoolHolidayCheckedIds = collect(
+                        session()->has('_old_input')
+                            ? old('school_holiday_employee_ids', [])
+                            : $schoolHolidayEligibleIds
+                    )
                         ->map(fn ($id) => (string) $id)
                         ->all();
 
                     $eligibleCount = count($checkedIds);
+                    $schoolHolidayCount = count($schoolHolidayCheckedIds);
                     $employeeCount = $employees->count();
                 @endphp
 
@@ -315,10 +338,18 @@
                         <div class="setting-selection-info">
                             <span>
                                 <strong id="selectedCount">{{ $eligibleCount }}</strong>
-                                pegawai dipilih
+                                pegawai dipilih untuk hak cuti
                             </span>
+
+                            <span>
+                                <strong id="schoolHolidaySelectedCount">
+                                    {{ $schoolHolidayCount }}
+                                </strong>
+                                pegawai tetap bekerja saat libur semester
+                            </span>
+
                             <span class="setting-info-tip">
-                                Centang kotak untuk menentukan hak cuti.
+                                Kedua pengaturan ini berdiri sendiri.
                             </span>
                         </div>
 
@@ -329,13 +360,15 @@
                                     <tr>
                                         <th class="setting-check-column">
                                             <input type="checkbox"
-                                                   id="selectAllVisible"
-                                                   aria-label="Pilih semua pegawai yang tampil">
+                                                id="selectAllVisible"
+                                                aria-label="Pilih semua pegawai yang tampil">
                                         </th>
+
                                         <th>Nama Pegawai</th>
                                         <th>UID</th>
                                         <th>Unit</th>
                                         <th>Status Hak Cuti</th>
+                                        <th>Tetap Bekerja Saat Libur Semester</th>
                                     </tr>
                                 </thead>
 
@@ -343,9 +376,16 @@
                                     @forelse ($employees as $employee)
                                         @php
                                             $eligibility = $eligibilities->get($employee->id);
+
                                             $isChecked = in_array(
                                                 (string) $employee->id,
                                                 $checkedIds,
+                                                true
+                                            );
+
+                                            $isSchoolHolidayWorker = in_array(
+                                                (string) $employee->id,
+                                                $schoolHolidayCheckedIds,
                                                 true
                                             );
                                         @endphp
@@ -387,10 +427,23 @@
                                                     {{ $isChecked ? 'Berhak Cuti' : 'Belum Berhak' }}
                                                 </span>
                                             </td>
+                                            <td>
+                                                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; white-space:nowrap;">
+                                                    <input type="checkbox"
+                                                        class="school-holiday-checkbox"
+                                                        name="school_holiday_employee_ids[]"
+                                                        value="{{ $employee->id }}"
+                                                        {{ $isSchoolHolidayWorker ? 'checked' : '' }}>
+
+                                                    <span style="font-size:13px; color:#475569;">
+                                                        Tetap bekerja
+                                                    </span>
+                                                </label>
+                                            </td>
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="5">
+                                            <td colspan="6">
                                                 <div class="setting-empty-table">
                                                     <h3>Data pegawai belum tersedia</h3>
                                                     <p>Belum ada data pegawai yang dapat ditampilkan.</p>
@@ -965,7 +1018,7 @@
 
     .setting-table {
         width: 100%;
-        min-width: 740px;
+        min-width: 950px;
         margin: 0;
         border-collapse: separate;
         border-spacing: 0;
@@ -1355,14 +1408,21 @@
 @push('prepend-script')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+
     const search = document.getElementById('employeeSearch');
     const clearSearch = document.getElementById('clearEmployeeSearch');
     const table = document.getElementById('employeeTable');
+
     const selectVisible = document.getElementById('selectVisible');
     const unselectVisible = document.getElementById('unselectVisible');
     const selectAllVisible = document.getElementById('selectAllVisible');
+
     const selectedCount = document.getElementById('selectedCount');
     const eligibleCount = document.getElementById('eligibleCount');
+
+    const schoolHolidaySelectedCount =
+        document.getElementById('schoolHolidaySelectedCount');
+
     const noResults = document.getElementById('noEmployeeSearchResults');
     const saveButton = document.getElementById('saveSettingButton');
 
@@ -1374,63 +1434,111 @@ document.addEventListener('DOMContentLoaded', function () {
         table.querySelectorAll('tbody tr.setting-employee-row')
     );
 
+    // ==============================
+    // BARIS YANG SEDANG TAMPIL
+    // ==============================
+
     function visibleRows() {
         return rows.filter(function (row) {
             return row.style.display !== 'none';
         });
     }
 
+    // ==============================
+    // HITUNG JUMLAH CHECKBOX
+    // ==============================
+
     function updateCounts() {
+
         const checked = table.querySelectorAll(
             'tbody .employee-checkbox:checked'
         ).length;
 
+        const schoolHolidayChecked = table.querySelectorAll(
+            'tbody .school-holiday-checkbox:checked'
+        ).length;
+
         if (selectedCount) {
-            selectedCount.textContent = checked.toLocaleString('id-ID');
+            selectedCount.textContent =
+                checked.toLocaleString('id-ID');
         }
 
         if (eligibleCount) {
-            eligibleCount.textContent = checked.toLocaleString('id-ID');
+            eligibleCount.textContent =
+                checked.toLocaleString('id-ID');
+        }
+
+        if (schoolHolidaySelectedCount) {
+            schoolHolidaySelectedCount.textContent =
+                schoolHolidayChecked.toLocaleString('id-ID');
         }
     }
 
+    // ==============================
+    // UPDATE STATUS HAK CUTI
+    // ==============================
+
     function updateRowStatus(checkbox) {
+
         const row = checkbox.closest('tr');
+
         if (!row) return;
 
         const status = row.querySelector('.setting-status');
+
         if (!status) return;
 
         if (checkbox.checked) {
+
             status.classList.remove('status-ineligible');
             status.classList.add('status-eligible');
+
             status.innerHTML =
                 '<span class="setting-status-dot"></span>Berhak Cuti';
+
         } else {
+
             status.classList.remove('status-eligible');
             status.classList.add('status-ineligible');
+
             status.innerHTML =
                 '<span class="setting-status-dot"></span>Belum Berhak';
         }
     }
 
+    // ==============================
+    // UPDATE CHECKBOX PILIH SEMUA
+    // ==============================
+
     function updateSelectAllState() {
+
         if (!selectAllVisible) return;
 
         const visible = visibleRows();
+
         const checked = visible.filter(function (row) {
+
             const checkbox = row.querySelector('.employee-checkbox');
+
             return checkbox && checkbox.checked;
+
         });
 
         selectAllVisible.checked =
-            visible.length > 0 && checked.length === visible.length;
+            visible.length > 0 &&
+            checked.length === visible.length;
 
         selectAllVisible.indeterminate =
-            checked.length > 0 && checked.length < visible.length;
+            checked.length > 0 &&
+            checked.length < visible.length;
     }
 
+    // ==============================
+    // PENCARIAN PEGAWAI
+    // ==============================
+
     function filterEmployees() {
+
         const keyword = search
             ? search.value.trim().toLocaleLowerCase('id-ID')
             : '';
@@ -1438,33 +1546,47 @@ document.addEventListener('DOMContentLoaded', function () {
         let visibleCount = 0;
 
         rows.forEach(function (row) {
+
             const matches = row.textContent
                 .toLocaleLowerCase('id-ID')
                 .includes(keyword);
 
             row.style.display = matches ? '' : 'none';
 
-            if (matches) visibleCount++;
+            if (matches) {
+                visibleCount++;
+            }
         });
 
         if (clearSearch) {
+
             clearSearch.style.display =
                 search && search.value ? 'flex' : 'none';
         }
 
         if (noResults) {
-            noResults.hidden = !(rows.length > 0 && visibleCount === 0);
+
+            noResults.hidden =
+                !(rows.length > 0 && visibleCount === 0);
         }
 
         updateSelectAllState();
     }
 
+    // ==============================
+    // PILIH / BATALKAN HAK CUTI
+    // ==============================
+
     function setVisibleCheckboxes(checked) {
+
         visibleRows().forEach(function (row) {
+
             const checkbox = row.querySelector('.employee-checkbox');
 
             if (checkbox && !checkbox.disabled) {
+
                 checkbox.checked = checked;
+
                 updateRowStatus(checkbox);
             }
         });
@@ -1473,62 +1595,115 @@ document.addEventListener('DOMContentLoaded', function () {
         updateSelectAllState();
     }
 
+    // ==============================
+    // EVENT PENCARIAN
+    // ==============================
+
     if (search) {
         search.addEventListener('input', filterEmployees);
     }
 
     if (clearSearch) {
+
         clearSearch.addEventListener('click', function () {
+
             if (search) {
+
                 search.value = '';
+
                 filterEmployees();
+
                 search.focus();
             }
         });
     }
 
+    // ==============================
+    // EVENT PILIH SEMUA
+    // ==============================
+
     if (selectVisible) {
+
         selectVisible.addEventListener('click', function () {
+
             setVisibleCheckboxes(true);
         });
     }
 
     if (unselectVisible) {
+
         unselectVisible.addEventListener('click', function () {
+
             setVisibleCheckboxes(false);
         });
     }
 
     if (selectAllVisible) {
+
         selectAllVisible.addEventListener('change', function () {
+
             setVisibleCheckboxes(this.checked);
         });
     }
 
+    // ==============================
+    // EVENT CHECKBOX HAK CUTI
+    // ==============================
+
     table.querySelectorAll('.employee-checkbox').forEach(function (checkbox) {
+
         checkbox.addEventListener('change', function () {
+
             updateRowStatus(this);
+
             updateCounts();
+
             updateSelectAllState();
         });
 
         updateRowStatus(checkbox);
     });
 
+    // ==============================
+    // EVENT CHECKBOX LIBUR SEMESTER
+    // ==============================
+
+    table.querySelectorAll('.school-holiday-checkbox').forEach(function (checkbox) {
+
+        checkbox.addEventListener('change', function () {
+
+            updateCounts();
+        });
+    });
+
+    // ==============================
+    // TOMBOL SIMPAN
+    // ==============================
+
     if (saveButton) {
+
         const form = document.getElementById('annualLeaveSettingForm');
 
         if (form) {
+
             form.addEventListener('submit', function () {
+
                 saveButton.disabled = true;
+
                 saveButton.innerHTML =
                     '<span>Menyimpan pengaturan...</span>';
             });
         }
     }
 
+    // ==============================
+    // INISIALISASI
+    // ==============================
+
     filterEmployees();
+
     updateCounts();
+
 });
 </script>
 @endpush
