@@ -780,7 +780,7 @@
         // tanggal 1 pada bulan berjalan.
         // =================================================
 
-        Tutup sementara
+        // Tutup sementara
         /**const today = new Date();
         const batasMulai = new Date(2026, 10, 1);
 
