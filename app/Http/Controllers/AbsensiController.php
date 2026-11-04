@@ -452,6 +452,49 @@ class AbsensiController extends Controller
                 $allIzin
                     ->groupBy('employee_id');
 
+            // =====================================================
+            // KLASIFIKASI IZIN SEHARI PENUH
+            // =====================================================
+            $isFullDayPermission = function ($permission) {
+
+                $type = $permission->type;
+
+                // Izin yang memang bersifat sehari penuh
+                $fullDayTypes = [
+                    'Izin Tidak Masuk',
+                    'Sakit',
+                    'Cuti Tahunan',
+                    'Pernikahan Pegawai',
+                    'Pernikahan Anak Pegawai',
+                    'Istri Pegawai Melahirkan / Gugur Kandungan',
+                    'Suami/istri/anak/orangtua/mertua Pegawai masuk RS',
+                ];
+
+                if (in_array($type, $fullDayTypes, true)) {
+                    return true;
+                }
+
+                // Izin Lainnya:
+                // Tanpa jam = sehari penuh
+                // Ada jam = izin parsial
+                if ($type === 'Izin Lainnya') {
+                    return empty($permission->time_start)
+                        && empty($permission->time_end);
+                }
+
+                // Pergi Dinas berdasarkan mode
+                if ($type === 'Pergi Dinas') {
+                    return in_array(
+                        $permission->dinas_mode,
+                        ['sehari', 'beberapa_hari'],
+                        true
+                    );
+                }
+
+                // Izin Keluar Sementara, Terlambat,
+                // dan Pulang Awal bukan izin sehari penuh.
+                return false;
+            };
 
             // =====================================================
             // CACHE
@@ -756,8 +799,18 @@ class AbsensiController extends Controller
                         ->values();
 
 
+                    // Hanya izin sehari penuh yang dihitung
+                    $izinPenuhHari =
+                        $izinHari->filter(
+                            function ($permission) use (
+                                $isFullDayPermission
+                            ) {
+                                return $isFullDayPermission($permission);
+                            }
+                        );
+
                     $izinCount =
-                        $izinHari->count();
+                        $izinPenuhHari->count();
 
 
                     // =================================================
@@ -767,42 +820,50 @@ class AbsensiController extends Controller
 
                         if ($isHariKerjaKhusus) {
 
+                            // Aturan lama tetap dipertahankan:
+                            // Hari Kerja Khusus tetap dianggap hadir.
                             $summary['hadir']++;
 
-                            $summary[
-                                'hari_kerja_khusus'
-                            ]++;
-
-                        } elseif ($izinCount > 0) {
-
-                            $summary[
-                                'tidak_masuk'
-                            ]++;
-
-                            $summary[
-                                'izin'
-                            ]++;
+                            $summary['hari_kerja_khusus']++;
 
                         } else {
 
-                            $summary[
-                                'tidak_masuk'
-                            ]++;
+                            // Semua ketidakhadiran dihitung
+                            $summary['tidak_masuk']++;
 
-                            $summary[
-                                'tanpa_keterangan'
-                            ]++;
+                            if ($izinCount > 0) {
+
+                                // Ada izin sehari penuh
+                                $summary['izin']++;
+
+                            } else {
+
+                                // Tidak ada izin sehari penuh
+                                $summary['tanpa_keterangan']++;
+                            }
                         }
+
+                        continue;
+                    }
+
+                    // =================================================
+                    // HARI KERJA KHUSUS DENGAN ABSENSI
+                    // Tidak dihitung sebagai terlambat/pulang cepat reguler.
+                    // =================================================
+                    if ($isHariKerjaKhusus) {
+
+                        $summary['hadir']++;
+
+                        $summary['hari_kerja_khusus']++;
 
                         continue;
                     }
 
 
                     // =================================================
-                    // ADA ABSENSI
+                    // ADA ABSENSI REGULER
                     // =================================================
                     $summary['hadir']++;
-
 
                     $jamMasuk =
                         $att->check_in;
@@ -961,101 +1022,127 @@ class AbsensiController extends Controller
                     // =================================================
                     // IZIN PULANG AWAL
                     // =================================================
-                    $izinPulangAwal =
-                        $izinHari->first(
-                            function ($permission) {
+                    // $izinPulangAwal =
+                    //     $izinHari->first(
+                    //         function ($permission) {
 
-                                return
-                                    $permission->type
-                                        === 'Izin Pulang Awal'
-                                    &&
-                                    $permission->time_start;
-                            }
-                        );
+                    //             return
+                    //                 $permission->type
+                    //                     === 'Izin Pulang Awal'
+                    //                 &&
+                    //                 $permission->time_start;
+                    //         }
+                    //     );
 
 
                     // =================================================
                     // PULANG CEPAT
                     // =================================================
+                    // if (
+                    //     $pulangFix
+                    //     &&
+                    //     $pulangFix->lt(
+                    //         $standarPulang
+                    //     )
+                    // ) {
+
+                    //     $pulangCepat = true;
+
+                    //     $menitPulangCepat =
+                    //         (int) $pulangFix
+                    //             ->diffInMinutes(
+                    //                 $standarPulang
+                    //             );
+
+
+                    //     if ($izinPulangAwal) {
+
+                    //         $jamIzinPulang =
+                    //             \Carbon\Carbon::parse(
+                    //                 $tanggal
+                    //                 . ' '
+                    //                 . $izinPulangAwal
+                    //                     ->time_start
+                    //             );
+
+
+                    //         $batasIzinPulang =
+                    //             $jamIzinPulang
+                    //                 ->copy()
+                    //                 ->subMinutes(5);
+
+
+                    //         if (
+                    //             $pulangFix->gte(
+                    //                 $batasIzinPulang
+                    //             )
+                    //         ) {
+
+                    //             $pulangCepat = false;
+
+                    //             $menitPulangCepat = 0;
+
+                    //         } else {
+
+                    //             $menitPulangCepat =
+                    //                 (int) $pulangFix
+                    //                     ->diffInMinutes(
+                    //                         $jamIzinPulang
+                    //                     );
+                    //         }
+                    //     }
+
+
+                    //     if (
+                    //         $pulangCepat
+                    //         &&
+                    //         $menitPulangCepat > 0
+                    //     ) {
+
+                    //         $summary[
+                    //             'pulang_cepat'
+                    //         ]++;
+
+                    //         $summary[
+                    //             'total_menit_pulang_cepat'
+                    //         ] +=
+                    //             $menitPulangCepat;
+                    //     }
+                    // }
+
+                    // CODE BARU YANG TERPASANG
+
+                    // =================================================
+                    // PULANG CEPAT
+                    // Selalu dihitung berdasarkan jam pulang aktual
+                    // meskipun pegawai memiliki izin pulang awal.
+                    // =================================================
                     if (
                         $pulangFix
                         &&
-                        $pulangFix->lt(
-                            $standarPulang
-                        )
+                        $pulangFix->lt($standarPulang)
                     ) {
 
-                        $pulangCepat = true;
-
                         $menitPulangCepat =
-                            (int) $pulangFix
-                                ->diffInMinutes(
-                                    $standarPulang
-                                );
+                            (int) $pulangFix->diffInMinutes(
+                                $standarPulang
+                            );
 
+                        if ($menitPulangCepat > 0) {
 
-                        if ($izinPulangAwal) {
+                            $summary['pulang_cepat']++;
 
-                            $jamIzinPulang =
-                                \Carbon\Carbon::parse(
-                                    $tanggal
-                                    . ' '
-                                    . $izinPulangAwal
-                                        ->time_start
-                                );
-
-
-                            $batasIzinPulang =
-                                $jamIzinPulang
-                                    ->copy()
-                                    ->subMinutes(5);
-
-
-                            if (
-                                $pulangFix->gte(
-                                    $batasIzinPulang
-                                )
-                            ) {
-
-                                $pulangCepat = false;
-
-                                $menitPulangCepat = 0;
-
-                            } else {
-
-                                $menitPulangCepat =
-                                    (int) $pulangFix
-                                        ->diffInMinutes(
-                                            $jamIzinPulang
-                                        );
-                            }
-                        }
-
-
-                        if (
-                            $pulangCepat
-                            &&
-                            $menitPulangCepat > 0
-                        ) {
-
-                            $summary[
-                                'pulang_cepat'
-                            ]++;
-
-                            $summary[
-                                'total_menit_pulang_cepat'
-                            ] +=
+                            $summary['total_menit_pulang_cepat'] +=
                                 $menitPulangCepat;
                         }
                     }
 
-
                     // =================================================
                     // IZIN
                     // =================================================
-                    if ($izinCount > 0) {
-                        $summary['izin']++;
-                    }
+                    // if ($izinCount > 0) {
+                    //     $summary['izin']++;
+                    // }
 
 
                     // =================================================
@@ -1132,6 +1219,8 @@ class AbsensiController extends Controller
                                 ) {
 
                                     if (
+                                        $permission->type !== 'Izin Keluar Sementara'
+                                        ||
                                         !$permission->time_start
                                         ||
                                         !$permission->time_end
@@ -1781,6 +1870,7 @@ class AbsensiController extends Controller
                 !$jadwal
                 && !$isLembur
                 && !$isKegiatanResmi
+                && !$isHariKerjaKhusus
             ) {
                 continue;
             }
@@ -2128,12 +2218,15 @@ class AbsensiController extends Controller
                     ?? false
                 );
 
-
             if ($isHariKerjaKhusus) {
 
-                $summary[
-                    'hari_kerja_khusus'
-                ]++;
+                $summary['hari_kerja_khusus']++;
+
+                // Tetap dianggap hadir, dengan atau tanpa fingerprint.
+                $summary['hadir']++;
+
+                // Tidak dihitung sebagai terlambat/pulang cepat reguler.
+                continue;
             }
 
 
@@ -2326,110 +2419,30 @@ class AbsensiController extends Controller
                         ] += $menitTelat;
                     }
                 }
-
-
+                
                 // =================================================
                 // PULANG CEPAT
+                //
+                // Dihitung berdasarkan jam pulang aktual
+                // dibandingkan jam pulang standar.
+                //
+                // Izin Pulang Awal tidak menghapus catatan
+                // Pulang Cepat.
                 // =================================================
-                $pulangCepat =
+                if (
                     $pulangFix
-                    && $pulangFix->lt(
-                        $standarPulang
-                    );
+                    && $pulangFix->lt($standarPulang)
+                ) {
+                    $menitPulangCepat = (int) $pulangFix
+                        ->diffInMinutes($standarPulang);
 
+                    if ($menitPulangCepat > 0) {
+                        $summary['pulang_cepat']++;
 
-                // =================================================
-                // CEK IZIN PULANG AWAL
-                // =================================================
-                $izinPulangAwal = $izin->first(
-                    function ($permission) {
-
-                        return
-                            $permission->type === 'Izin Pulang Awal'
-                            &&
-                            $permission->time_start;
-                    }
-                );
-
-
-                if ($pulangCepat) {
-
-                    // Normalnya dihitung sampai jam pulang standar
-                    $menitPulangCepat =
-                        (int) $pulangFix
-                            ->diffInMinutes(
-                                $standarPulang
-                            );
-
-
-                    // =============================================
-                    // ADA IZIN PULANG AWAL
-                    // =============================================
-                    if ($izinPulangAwal) {
-
-                        $jamIzinPulang =
-                            Carbon::parse(
-                                $tanggal
-                                . ' '
-                                . $izinPulangAwal->time_start
-                            );
-
-
-                        // Toleransi fingerprint 5 menit
-                        $batasAwalDenganToleransi =
-                            $jamIzinPulang
-                                ->copy()
-                                ->subMinutes(5);
-
-
-                        // =========================================
-                        // PULANG SESUAI / DALAM TOLERANSI IZIN
-                        // =========================================
-                        if (
-                            $pulangFix->gte(
-                                $batasAwalDenganToleransi
-                            )
-                        ) {
-
-                            $pulangCepat = false;
-                            $menitPulangCepat = 0;
-
-                        } else {
-
-                            // =====================================
-                            // Pulang bahkan lebih awal
-                            // dari batas yang diizinkan.
-                            //
-                            // Hanya selisih dari jam izin.
-                            // =====================================
-                            $menitPulangCepat =
-                                (int) $pulangFix
-                                    ->diffInMinutes(
-                                        $jamIzinPulang
-                                    );
-                        }
-                    }
-
-
-                    // =============================================
-                    // MASIH PELANGGARAN SETELAH CEK IZIN
-                    // =============================================
-                    if (
-                        $pulangCepat
-                        &&
-                        $menitPulangCepat > 0
-                    ) {
-
-                        $summary[
-                            'pulang_cepat'
-                        ]++;
-
-                        $summary[
-                            'total_menit_pulang_cepat'
-                        ] += $menitPulangCepat;
+                        $summary['total_menit_pulang_cepat']
+                            += $menitPulangCepat;
                     }
                 }
-
 
                 // =================================================
                 // IZIN
