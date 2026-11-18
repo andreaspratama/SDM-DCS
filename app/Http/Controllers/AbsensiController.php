@@ -958,12 +958,9 @@ class AbsensiController extends Controller
 
                         $telat = true;
 
-                        $menitTelat =
-                            (int) $standarMasuk
-                                ->diffInMinutes(
-                                    $masukFix
-                                );
+                        $selisihDetik = $standarMasuk->diffInSeconds($masukFix);
 
+                        $menitTelat = (int) ceil($selisihDetik / 60);
 
                         if ($izinTerlambat) {
 
@@ -994,11 +991,9 @@ class AbsensiController extends Controller
 
                             } else {
 
-                                $menitTelat =
-                                    (int) $jamIzinDatang
-                                        ->diffInMinutes(
-                                            $masukFix
-                                        );
+                                $selisihDetik = $batasIzinDatang->diffInSeconds($masukFix);
+
+                                $menitTelat = (int) ceil($selisihDetik / 60);
                             }
                         }
 
@@ -2347,12 +2342,14 @@ class AbsensiController extends Controller
                 if ($telat) {
 
                     // Normalnya dihitung dari jam standar
-                    $menitTelat =
-                        (int) $standarMasuk
-                            ->diffInMinutes(
-                                $masukFix
-                            );
+                    $selisihDetik =
+                        $standarMasuk->diffInSeconds(
+                            $masukFix
+                        );
 
+                    $menitTelat = (int) ceil(
+                        $selisihDetik / 60
+                    );
 
                     // =============================================
                     // ADA IZIN TERLAMBAT
@@ -2394,11 +2391,14 @@ class AbsensiController extends Controller
                             //
                             // Hanya kelebihannya yang dihitung.
                             // =====================================
-                            $menitTelat =
-                                (int) $batasIzinDatang
-                                    ->diffInMinutes(
-                                        $masukFix
-                                    );
+                            $selisihDetik =
+                                $batasIzinDatang->diffInSeconds(
+                                    $masukFix
+                                );
+
+                            $menitTelat = (int) ceil(
+                                $selisihDetik / 60
+                            );
                         }
                     }
 
@@ -4089,8 +4089,8 @@ class AbsensiController extends Controller
             // LEMBUR DAN KEGIATAN RESMI
             // TIDAK DIHITUNG TERLAMBAT.
             // =================================================
+            
             $late = 0;
-
 
             if (
                 !$isLembur
@@ -4107,22 +4107,22 @@ class AbsensiController extends Controller
                         . $checkIn
                     );
 
-
                 if (
                     $jamScanMasuk->gt(
                         $jamReferensiMasuk
                     )
                 ) {
 
-                    $late =
-                        (int)
-                        $jamReferensiMasuk
-                            ->diffInMinutes(
-                                $jamScanMasuk
-                            );
+                    $selisihDetik =
+                        $jamReferensiMasuk->diffInSeconds(
+                            $jamScanMasuk
+                        );
+
+                    $late = (int) ceil(
+                        $selisihDetik / 60
+                    );
                 }
             }
-
 
             // =================================================
             // STATUS

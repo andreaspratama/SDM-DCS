@@ -459,11 +459,14 @@
                 . $jamMasuk
             );
 
-        $menitTelat =
-            (int) $standarMasukFix
-                ->diffInMinutes(
-                    $masukFix
-                );
+        $selisihDetik =
+            $standarMasukFix->diffInSeconds(
+                $masukFix
+            );
+
+        $menitTelat = (int) ceil(
+            $selisihDetik / 60
+        );
 
         $timeline[] = [
             'text' =>
@@ -644,6 +647,122 @@
                             . ' ('
                             . $durasiKeluarEvent
                             . ' menit)',
+
+                        'color' => '#dc2626',
+                    ];
+                }
+            }
+
+            // TAMBAHAN KODE BARU UNTUK SCAN IN OUT IN OUT
+            // =====================================================
+            // OUT -> OUT
+            // KELUAR TANPA SCAN MASUK KEMBALI
+            //
+            // Contoh:
+            // 07:30 IN
+            // 10:14 OUT
+            // 15:39 OUT
+            // =====================================================
+
+            $unitCodeScan =
+                strtoupper(trim((string) ($employee->unit->code ?? '')));
+
+            $unitNamaScan =
+                strtolower((string) ($employee->unit->nama ?? ''));
+
+            $isSmaScan =
+                in_array($unitCodeScan, ['SMA', 'SHS'], true);
+
+            $isTkTamaScan =
+                str_contains($unitNamaScan, 'tama')
+                ||
+                str_contains(strtolower($unitCodeScan), 'tama')
+                ||
+                $unitCodeScan === 'TM';
+
+            if (!$isSmaScan && !$isTkTamaScan) {
+
+                for (
+                    $i = 0;
+                    $i < $activitiesKeluar->count();
+                    $i++
+                ) {
+
+                    $current = $activitiesKeluar[$i];
+
+                    if ($current->type !== 'out') {
+                        continue;
+                    }
+
+                    // Hanya mulai dari OUT pertama.
+                    if (
+                        $i > 0
+                        &&
+                        $activitiesKeluar[$i - 1]->type === 'out'
+                    ) {
+                        continue;
+                    }
+
+                    $indexAkhir = $i;
+
+                    // Cari OUT terakhir dalam rangkaian.
+                    for (
+                        $j = $i + 1;
+                        $j < $activitiesKeluar->count();
+                        $j++
+                    ) {
+
+                        if ($activitiesKeluar[$j]->type !== 'out') {
+                            break;
+                        }
+
+                        $indexAkhir = $j;
+                    }
+
+                    // Harus ada OUT berikutnya.
+                    if ($indexAkhir === $i) {
+                        continue;
+                    }
+
+                    $scanTerakhir =
+                        $activitiesKeluar[$indexAkhir];
+
+                    $jamKeluar =
+                        \Carbon\Carbon::parse(
+                            $row['tanggal'] . ' ' . $current->time
+                        );
+
+                    $jamScanTerakhir =
+                        \Carbon\Carbon::parse(
+                            $row['tanggal'] . ' ' . $scanTerakhir->time
+                        );
+
+                    // Scan keluar pertama harus sebelum jadwal pulang.
+                    // Scan OUT terakhir harus saat/setelah jadwal pulang.
+                    if (
+                        $jamKeluar->lt($standarMasukKeluar)
+                        ||
+                        $jamKeluar->gte($standarPulangKeluar)
+                        ||
+                        $jamScanTerakhir->lt($standarPulangKeluar)
+                    ) {
+                        continue;
+                    }
+
+                    $durasi =
+                        (int) $jamKeluar->diffInMinutes(
+                            $jamScanTerakhir
+                        );
+
+                    $timeline[] = [
+                        'text' =>
+                            '🚨 Keluar tanpa scan masuk kembali: '
+                            . $durasi
+                            . ' menit ('
+                            . $jamKeluar->format('H:i')
+                            . ' - '
+                            . $jamScanTerakhir->format('H:i')
+                            . ')',
 
                         'color' => '#dc2626',
                     ];

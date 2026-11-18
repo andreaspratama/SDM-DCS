@@ -124,7 +124,12 @@ class AttendanceFileImportService
                 );
 
                 break;
+            
+            case 'um_excel_raw':
 
+                $this->importUmExcelRaw($path);
+
+                break;
 
             case 'sma_matrix':
 
@@ -197,6 +202,7 @@ class AttendanceFileImportService
                 $format,
                 [
                     'um_raw',
+                    'um_excel_raw',
                     'sma_matrix',
                     'tkgama_matrix',
                 ],
@@ -378,6 +384,21 @@ class AttendanceFileImportService
                 fn ($value) => $this->normalizeHeader($value),
                 $rows[0] ?? []
             );
+
+            // =====================================================
+            // UM EXCEL RAW
+            // Format:
+            // Nama | Uid | Hari
+            // SETYORINI | 1 | 02/11/2026 7:19:24
+            // =====================================================
+
+            if (
+                in_array('nama', $header, true) &&
+                in_array('uid', $header, true) &&
+                in_array('hari', $header, true)
+            ) {
+                return 'um_excel_raw';
+            }
 
             // =====================================================
             // TK TAMA
@@ -962,6 +983,218 @@ class AttendanceFileImportService
 
             } else {
 
+                $this->duplicates++;
+            }
+        }
+    }
+
+
+    private function importUmExcelRaw(string $path): void
+    {
+        $spreadsheet = IOFactory::load($path);
+
+        $sheet = $spreadsheet->getActiveSheet();
+
+        $rows = $sheet->toArray(
+            null,
+            true,
+            true,
+            false
+        );
+
+        if (empty($rows)) {
+            throw new \RuntimeException(
+                'File Excel UM kosong atau tidak dapat dibaca.'
+            );
+        }
+
+        // =====================================================
+        // HEADER
+        // Nama | Uid | Hari
+        // =====================================================
+
+        $header = array_map(
+            fn ($value) => $this->normalizeHeader($value),
+            $rows[0] ?? []
+        );
+
+        $namaIndex = array_search('nama', $header, true);
+        $uidIndex = array_search('uid', $header, true);
+        $hariIndex = array_search('hari', $header, true);
+
+        if (
+            $namaIndex === false ||
+            $uidIndex === false ||
+            $hariIndex === false
+        ) {
+            throw new \RuntimeException(
+                'Header Excel UM harus memiliki kolom Nama, Uid, dan Hari.'
+            );
+        }
+
+        // =====================================================
+        // PROSES DATA
+        // =====================================================
+
+        foreach (array_slice($rows, 1) as $row) {
+
+            $rawUid = $row[$uidIndex] ?? null;
+            $rawDateTime = $row[$hariIndex] ?? null;
+
+            $uid = trim((string) ($rawUid ?? ''));
+            $datetime = $rawDateTime;
+
+            // Baris kosong
+            if (
+                $uid === '' &&
+                ($datetime === null || trim((string) $datetime) === '')
+            ) {
+                continue;
+            }
+
+            // =================================================
+            // UID
+            // =================================================
+
+            if ($uid === '') {
+                $this->skipped++;
+                $this->skippedReasons['empty_uid']++;
+                continue;
+            }
+
+            $uid = preg_replace('/\.0+$/', '', $uid);
+
+            $normalizedUid = $this->normalizeUid($uid);
+
+            if (
+                $normalizedUid === '' ||
+                $normalizedUid === '0'
+            ) {
+                $this->skipped++;
+                $this->skippedReasons['invalid_uid']++;
+                continue;
+            }
+
+            // =================================================
+            // CARI PEGAWAI UM
+            // =================================================
+
+            $employee = $this->employeeByNormalizedUid(
+                $normalizedUid
+            );
+
+            if (!$employee) {
+                $this->skipped++;
+                $this->skippedReasons['employee_not_found']++;
+                continue;
+            }
+
+            // =================================================
+            // DATETIME
+            // =================================================
+
+            if (
+                $datetime === null ||
+                trim((string) $datetime) === ''
+            ) {
+                $this->skipped++;
+                $this->skippedReasons['empty_datetime']++;
+                continue;
+            }
+
+            $scanCarbon = null;
+
+            try {
+
+                if ($datetime instanceof \DateTimeInterface) {
+
+                    $scanCarbon = Carbon::instance($datetime);
+
+                } elseif (is_numeric($datetime)) {
+
+                    $scanCarbon = Carbon::instance(
+                        \PhpOffice\PhpSpreadsheet\Shared\Date
+                            ::excelToDateTimeObject((float) $datetime)
+                    );
+
+                } else {
+
+                    $datetime = preg_replace(
+                        '/\s+/',
+                        ' ',
+                        trim((string) $datetime)
+                    );
+
+                    $formats = [
+                        'd/m/Y G:i:s',
+                        'd/m/Y H:i:s',
+                        'd/m/Y G:i',
+                        'd/m/Y H:i',
+                        'd-m-Y G:i:s',
+                        'd-m-Y H:i:s',
+                        'd-m-Y G:i',
+                        'd-m-Y H:i',
+                        'Y-m-d H:i:s',
+                        'Y-m-d H:i',
+                    ];
+
+                    foreach ($formats as $format) {
+
+                        try {
+
+                            $parsed = Carbon::createFromFormat(
+                                $format,
+                                $datetime
+                            );
+
+                            if ($parsed !== false) {
+                                $scanCarbon = $parsed;
+                                break;
+                            }
+
+                        } catch (\Throwable $e) {
+                            // Coba format berikutnya
+                        }
+                    }
+
+                    if (!$scanCarbon) {
+                        $scanCarbon = Carbon::parse($datetime);
+                    }
+                }
+
+            } catch (\Throwable $e) {
+
+                $scanCarbon = null;
+            }
+
+            if (!$scanCarbon) {
+                $this->skipped++;
+                $this->skippedReasons['invalid_datetime']++;
+                continue;
+            }
+
+            $scanTime = $scanCarbon->format('Y-m-d H:i:s');
+
+            // =================================================
+            // SIMPAN RAW LOG
+            //
+            // TIDAK ADA DELETE DATA LAMA.
+            // Hanya menambahkan scan yang belum ada.
+            // =================================================
+
+            $log = AttendanceLog::firstOrCreate(
+                [
+                    'employee_id' => $employee->id,
+                    'scan_time' => $scanTime,
+                ],
+                [
+                    'uid' => $employee->uid,
+                ]
+            );
+
+            if ($log->wasRecentlyCreated) {
+                $this->insertedLogs++;
+            } else {
                 $this->duplicates++;
             }
         }
