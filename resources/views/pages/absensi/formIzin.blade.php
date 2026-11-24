@@ -493,6 +493,8 @@
                         name="date_start"
                         id="date_start"
                         value="{{ old('date_start') }}"
+                        {{-- INI ADA TAMBAHAN BARU --}}
+                        min="{{ now()->toDateString() }}"
                         required
                         class="
                             w-full
@@ -527,9 +529,10 @@
                         name="date_end"
                         id="date_end"
                         value="{{ old('date_end') }}"
-                        min="{{ now()->gte(\Carbon\Carbon::create(2026, 11, 1))
+                        {{-- INI KODE LAMA --}}
+                        {{-- min="{{ now()->gte(\Carbon\Carbon::create(2026, 11, 1))
                             ? now()->startOfMonth()->toDateString()
-                            : '' }}"
+                            : '' }}" --}}
                         class="
                             w-full
                             mt-2
@@ -774,32 +777,71 @@
 <script>
     document.addEventListener('DOMContentLoaded', function () {
 
+        // KODE BARU AWAL
+
+        // =================================================
+        // BATAS BACKDATE
+        // Hari ini dan tanggal mendatang diperbolehkan.
+        // Tanggal sebelum hari ini dilarang.
+        // =================================================
+
+        const dateStart = document.getElementById('date_start');
+        const dateEnd = document.getElementById('date_end');
+
+        function formatLocalDate(date) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+
+            return `${year}-${month}-${day}`;
+        }
+
+        const todayString = formatLocalDate(new Date());
+
+        dateStart.setAttribute('min', todayString);
+
+        function updateDateLimits() {
+            const minimumEndDate =
+                dateStart.value && dateStart.value >= todayString
+                    ? dateStart.value
+                    : todayString;
+
+            dateEnd.setAttribute('min', minimumEndDate);
+        }
+
+        updateDateLimits();
+
+        // KODE BARU PENUTUP
+
+        // KODE LAMA AWAL
+
         // =================================================
         // BATAS TANGGAL IZIN
         // Mulai November 2026, tanggal minimal adalah
         // tanggal 1 pada bulan berjalan.
         // =================================================
+        // const today = new Date();
+        // const batasMulai = new Date(2026, 10, 1);
 
-        const today = new Date();
-        const batasMulai = new Date(2026, 10, 1);
+        // const dateStart = document.getElementById('date_start');
+        // const dateEnd = document.getElementById('date_end');
 
-        const dateStart = document.getElementById('date_start');
-        const dateEnd = document.getElementById('date_end');
+        // if (today >= batasMulai) {
+        //     const minDate = new Date(
+        //         today.getFullYear(),
+        //         today.getMonth(),
+        //         1
+        //     );
 
-        if (today >= batasMulai) {
-            const minDate = new Date(
-                today.getFullYear(),
-                today.getMonth(),
-                1
-            );
+        //     const year = minDate.getFullYear();
+        //     const month = String(minDate.getMonth() + 1).padStart(2, '0');
+        //     const minDateString = `${year}-${month}-01`;
 
-            const year = minDate.getFullYear();
-            const month = String(minDate.getMonth() + 1).padStart(2, '0');
-            const minDateString = `${year}-${month}-01`;
+        //     dateStart.setAttribute('min', minDateString);
+        //     dateEnd.setAttribute('min', minDateString);
+        // }
 
-            dateStart.setAttribute('min', minDateString);
-            dateEnd.setAttribute('min', minDateString);
-        }
+        // KODE LAMA PENUTUP
 
         // =================================================
         // ELEMEN FORM
@@ -1032,6 +1074,9 @@
             if (isSingleDate) {
                 dateEnd.value = dateStart.value;
             }
+
+            // TAMBAHAN KODE BARU
+            updateDateLimits();
         });
 
         // =================================================
