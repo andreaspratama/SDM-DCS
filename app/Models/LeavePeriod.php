@@ -27,4 +27,9 @@ class LeavePeriod extends Model
     {
         return $this->hasMany(EmployeeAnnualLeave::class);
     }
+
+    public function specialLeaves(): HasMany
+    {
+        return $this->hasMany(EmployeeSpecialLeave::class);
+    }
 }

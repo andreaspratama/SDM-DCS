@@ -9,6 +9,9 @@ use App\Models\EmployeeAnnualLeave;
 use App\Models\AnnualLeaveTransaction;
 use App\Models\LeavePeriod;
 use App\Services\AnnualLeaveService;
+use App\Models\EmployeeSpecialLeave;
+use App\Models\SpecialLeaveTransaction;
+use App\Services\SpecialLeaveService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use App\Models\Employee;
@@ -62,7 +65,8 @@ class AttendancePermissionApprovalController extends Controller
     public function approve(
         Request $request,
         AttendancePermission $permission,
-        AnnualLeaveService $annualLeaveService
+        AnnualLeaveService $annualLeaveService,
+        SpecialLeaveService $specialLeaveService
     ) {
         $user = auth()->user();
 
@@ -77,7 +81,8 @@ class AttendancePermissionApprovalController extends Controller
                 $permission,
                 $user,
                 $validated,
-                $annualLeaveService
+                $annualLeaveService,
+                $specialLeaveService
             ) {
                 // Kunci pengajuan agar tidak diproses bersamaan.
                 $lockedPermission = AttendancePermission::query()
@@ -174,6 +179,93 @@ class AttendancePermissionApprovalController extends Controller
                             'type' => AnnualLeaveTransaction::TYPE_DEBIT,
                             'days' => $days,
                             'description' => 'Pemotongan saldo dari persetujuan Cuti Tahunan',
+                            'created_by' => $user->id,
+                        ]);
+                    }
+                }
+
+                // =====================================================
+                // CUTI KHUSUS: PEMERIKSAAN DAN PEMOTONGAN SALDO
+                // =====================================================
+                if ($lockedPermission->type === 'Cuti Khusus') {
+
+                    $employee = Employee::findOrFail(
+                        $lockedPermission->employee_id
+                    );
+
+                    if (!$employee->is_active) {
+                        throw ValidationException::withMessages([
+                            'permission' => 'Pegawai tidak aktif tidak dapat menggunakan Cuti Khusus.',
+                        ]);
+                    }
+
+                    // Cari periode berdasarkan tanggal pengajuan,
+                    // bukan periode yang sedang aktif saat approval.
+                    $period = LeavePeriod::query()
+                        ->whereDate('start_date', '<=', $lockedPermission->date_start)
+                        ->whereDate('end_date', '>=', $lockedPermission->date_end)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (!$period) {
+                        throw ValidationException::withMessages([
+                            'permission' => 'Periode tahun ajaran untuk tanggal pengajuan Cuti Khusus tidak ditemukan.',
+                        ]);
+                    }
+
+                    $entitlement = EmployeeSpecialLeave::query()
+                        ->where('employee_id', $employee->id)
+                        ->where('leave_period_id', $period->id)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (!$entitlement) {
+                        throw ValidationException::withMessages([
+                            'permission' => 'Pegawai belum memiliki jatah Cuti Khusus pada periode aktif.',
+                        ]);
+                    }
+
+                    // Perlindungan tambahan jika debit sudah tercatat.
+                    $existingDebit = SpecialLeaveTransaction::where(
+                        'attendance_permission_id',
+                        $lockedPermission->id
+                    )
+                        ->where(
+                            'type',
+                            SpecialLeaveTransaction::TYPE_DEBIT
+                        )
+                        ->exists();
+
+                    if (!$existingDebit) {
+
+                        $days = $specialLeaveService->countWorkingDays(
+                            $employee,
+                            $lockedPermission->date_start,
+                            $lockedPermission->date_end
+                        );
+
+                        if ($days < 1) {
+                            throw ValidationException::withMessages([
+                                'permission' => 'Pengajuan Cuti Khusus tidak memiliki hari kerja yang dapat dipotong.',
+                            ]);
+                        }
+
+                        $balance = $specialLeaveService->balance(
+                            $entitlement
+                        );
+
+                        if ($balance < $days) {
+                            throw ValidationException::withMessages([
+                                'permission' => "Saldo Cuti Khusus tidak mencukupi. Saldo: {$balance} hari; kebutuhan: {$days} hari.",
+                            ]);
+                        }
+
+                        SpecialLeaveTransaction::create([
+                            'employee_special_leave_id' => $entitlement->id,
+                            'attendance_permission_id' => $lockedPermission->id,
+                            'type' => SpecialLeaveTransaction::TYPE_DEBIT,
+                            'days' => $days,
+                            'description' => 'Pemotongan saldo dari persetujuan Cuti Khusus',
                             'created_by' => $user->id,
                         ]);
                     }

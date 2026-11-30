@@ -38,6 +38,16 @@ class Employee extends Model
         return $this->hasMany(EmployeeWorkSchedule::class);
     }
 
+    public function specialLeaves(): HasMany
+    {
+        return $this->hasMany(EmployeeSpecialLeave::class);
+    }
+
+    public function fingerprintUids(): HasMany
+    {
+        return $this->hasMany(EmployeeFingerprintUid::class);
+    }
+
     public function division()
     {
         return $this->belongsTo(Division::class);

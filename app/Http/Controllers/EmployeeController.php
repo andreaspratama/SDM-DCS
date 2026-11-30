@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use App\Models\Employee;
 use App\Models\Unit;
 use App\Models\WorkSchedule;
+use App\Services\SpecialLeaveService;
 use Yajra\DataTables\Facades\DataTables;
 
 class EmployeeController extends Controller
@@ -635,7 +636,10 @@ class EmployeeController extends Controller
         return view('pages.employee.form');
     }
 
-    public function upload(Request $request)
+    public function upload(
+        Request $request,
+        SpecialLeaveService $specialLeaveService
+    )
     {
         $request->validate([
             'file' => 'required|file|mimes:csv,txt|max:5120',
@@ -822,11 +826,13 @@ class EmployeeController extends Controller
 
             } else {
 
-                Employee::create([
+                $employee = Employee::create([
                     'uid' => $uid,
                     'nama' => $nama,
                     'unit_id' => $unit->id,
                 ]);
+
+                $specialLeaveService->ensureEntitlement($employee);
 
                 $inserted++;
             }
@@ -863,7 +869,10 @@ class EmployeeController extends Controller
             );
     }
 
-    public function store(Request $request)
+    public function store(
+        Request $request,
+        SpecialLeaveService $specialLeaveService
+    )
     {
         // Rapikan input sebelum validasi
         $request->merge([
@@ -905,6 +914,9 @@ class EmployeeController extends Controller
         $employee->unit_id = $validated['unit_id'];
         $employee->is_active = true;
         $employee->save();
+
+        // Siapkan jatah Cuti Khusus jika periode tahun ajaran aktif tersedia.
+        $specialLeaveService->ensureEntitlement($employee);
 
         return redirect()
             ->route('employee.index')

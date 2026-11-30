@@ -333,6 +333,15 @@
                             Cuti Tahunan
                         </option>
 
+                        <option
+                            value="Cuti Khusus"
+                            @selected(
+                                old('type') === 'Cuti Khusus'
+                            )
+                        >
+                            Cuti Khusus
+                        </option>
+
                     </optgroup>
 
 

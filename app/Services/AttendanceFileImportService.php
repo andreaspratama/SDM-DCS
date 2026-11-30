@@ -8,9 +8,14 @@ use Illuminate\Http\UploadedFile;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use App\Models\AttendanceLog;
 use App\Models\Attendance;
+use App\Models\EmployeeFingerprintUid;
 
 class AttendanceFileImportService
 {
+    private const UM_UNIT_ID = 1;
+
+    private const UM_NEW_DEVICE_NAME = 'mesin_baru_um';
+
     protected int $unitId;
 
     protected array $employees = [];
@@ -107,10 +112,18 @@ class AttendanceFileImportService
             );
         }
 
+        // KODE BARU
         $format = $this->detectFormatFromPath(
             $path,
-            $file->getClientOriginalExtension()
+            $file->getClientOriginalExtension(),
+            $unitId
         );
+
+        // KODE LAMA
+        // $format = $this->detectFormatFromPath(
+        //     $path,
+        //     $file->getClientOriginalExtension()
+        // );
 
         // ==========================================
         // JALANKAN PARSER SESUAI FORMAT
@@ -122,6 +135,12 @@ class AttendanceFileImportService
                 $this->importUmRaw(
                     $path
                 );
+
+                break;
+            
+            case 'um_matrix':
+
+                $this->importUmMatrix($path);
 
                 break;
             
@@ -203,6 +222,7 @@ class AttendanceFileImportService
                 [
                     'um_raw',
                     'um_excel_raw',
+                    'um_matrix',
                     'sma_matrix',
                     'tkgama_matrix',
                 ],
@@ -238,7 +258,9 @@ class AttendanceFileImportService
     */
     public function detectFormatFromPath(
         string $path,
-        ?string $extension = null
+        ?string $extension = null,
+        // TAMBAH KODE BARU
+        ?int $unitId = null
     ): string {
 
         $extension = strtolower(
@@ -342,6 +364,17 @@ class AttendanceFileImportService
                 $rows[0][0] ?? null
             );
 
+            // KODE BARU
+            // -----------------------------------------------------
+            // UM MATRIX / SMA MATRIX
+            //
+            // Keduanya menggunakan format:
+            // Attendance Record
+            // Employee ID | Name | Department | 1 | 2 | ...
+            //
+            // Pembedaan dilakukan berdasarkan unit pengunggah.
+            // -----------------------------------------------------
+
             if ($firstCell === 'attendance record') {
 
                 foreach (array_slice($rows, 0, 10) as $row) {
@@ -350,11 +383,43 @@ class AttendanceFileImportService
                         $row[0] ?? null
                     );
 
-                    if ($first === 'employee id') {
+                    $second = $this->normalizeHeader(
+                        $row[1] ?? null
+                    );
+
+                    $third = $this->normalizeHeader(
+                        $row[2] ?? null
+                    );
+
+                    if (
+                        $first === 'employee id' &&
+                        $second === 'name' &&
+                        $third === 'department'
+                    ) {
+
+                        if ((int) $unitId === self::UM_UNIT_ID) {
+                            return 'um_matrix';
+                        }
+
                         return 'sma_matrix';
                     }
                 }
             }
+
+            // KODE LAMA
+            // if ($firstCell === 'attendance record') {
+
+            //     foreach (array_slice($rows, 0, 10) as $row) {
+
+            //         $first = $this->normalizeHeader(
+            //             $row[0] ?? null
+            //         );
+
+            //         if ($first === 'employee id') {
+            //             return 'sma_matrix';
+            //         }
+            //     }
+            // }
 
 
             // -----------------------------------------------------
@@ -1386,6 +1451,363 @@ class AttendanceFileImportService
 
         return $this->employees[$uid];
     }
+
+    private function importUmMatrix(string $path): void
+    {
+        $spreadsheet = IOFactory::load($path);
+
+        $sheet = $spreadsheet->getActiveSheet();
+
+        $rows = $sheet->toArray(
+            null,
+            true,
+            true,
+            false
+        );
+
+        if (empty($rows)) {
+            throw new \RuntimeException(
+                'File Excel UM kosong atau tidak dapat dibaca.'
+            );
+        }
+
+        // =====================================================
+        // CARI PERIODE DAN HEADER
+        //
+        // Made Date:2026/11/01-2026/11/30
+        // Employee ID | Name | Department | 1 | 2 | ...
+        // =====================================================
+
+        $year = null;
+        $month = null;
+        $headerIndex = null;
+        $header = [];
+
+        foreach ($rows as $index => $row) {
+
+            $firstCell = trim(
+                (string) ($row[0] ?? '')
+            );
+
+            // PERIODE
+            if (
+                preg_match(
+                    '/^Made Date:\s*(\d{4})[\/-](\d{2})[\/-](\d{2})\s*-\s*(\d{4})[\/-](\d{2})[\/-](\d{2})$/i',
+                    $firstCell,
+                    $match
+                )
+            ) {
+
+                $startYear = (int) $match[1];
+                $startMonth = (int) $match[2];
+                $startDay = (int) $match[3];
+
+                $endYear = (int) $match[4];
+                $endMonth = (int) $match[5];
+                $endDay = (int) $match[6];
+
+                if (
+                    !checkdate($startMonth, $startDay, $startYear) ||
+                    !checkdate($endMonth, $endDay, $endYear)
+                ) {
+                    throw new \RuntimeException(
+                        'Tanggal periode UM tidak valid.'
+                    );
+                }
+
+                if (
+                    $startYear !== $endYear ||
+                    $startMonth !== $endMonth
+                ) {
+                    throw new \RuntimeException(
+                        'Periode UM harus berada dalam satu bulan.'
+                    );
+                }
+
+                $year = $startYear;
+                $month = $startMonth;
+            }
+
+            // HEADER
+            if (
+                $this->normalizeHeader($firstCell) === 'employee id' &&
+                $this->normalizeHeader($row[1] ?? '') === 'name' &&
+                $this->normalizeHeader($row[2] ?? '') === 'department'
+            ) {
+                $headerIndex = $index;
+                $header = $row;
+            }
+        }
+
+        if (!$year || !$month) {
+            throw new \RuntimeException(
+                'Periode Made Date pada file UM tidak ditemukan.'
+            );
+        }
+
+        if ($headerIndex === null) {
+            throw new \RuntimeException(
+                'Header Employee ID pada file UM tidak ditemukan.'
+            );
+        }
+
+        // =====================================================
+        // LOAD MAPPING UID MESIN BARU
+        // =====================================================
+
+        $fingerprintMappings = EmployeeFingerprintUid::with('employee')
+            ->where('device_name', self::UM_NEW_DEVICE_NAME)
+            ->get();
+
+        if ($fingerprintMappings->isEmpty()) {
+            throw new \RuntimeException(
+                'Mapping UID mesin baru UM belum tersedia.'
+            );
+        }
+
+        $employeesByDeviceUid = [];
+
+        foreach ($fingerprintMappings as $mapping) {
+
+            $employee = $mapping->employee;
+
+            if (!$employee || (int) $employee->unit_id !== self::UM_UNIT_ID) {
+                continue;
+            }
+
+            $deviceUid = $this->normalizeUid(
+                $mapping->device_uid
+            );
+
+            if ($deviceUid === '' || $deviceUid === '0') {
+                continue;
+            }
+
+            if (isset($employeesByDeviceUid[$deviceUid])) {
+                throw new \RuntimeException(
+                    "Terdapat mapping UID mesin baru yang bentrok: {$deviceUid}"
+                );
+            }
+
+            $employeesByDeviceUid[$deviceUid] = $employee;
+        }
+
+        // =====================================================
+        // PROSES SETIAP PEGAWAI
+        // =====================================================
+
+        foreach (
+            array_slice($rows, $headerIndex + 1)
+            as $row
+        ) {
+
+            $rawUid = trim(
+                (string) ($row[0] ?? '')
+            );
+
+            if ($rawUid === '') {
+                continue;
+            }
+
+            // UM menggunakan UID normalized.
+            // Contoh: 0001 = 1.
+            $uid = preg_replace(
+                '/\.0+$/',
+                '',
+                $rawUid
+            );
+
+            $normalizedUid = $this->normalizeUid($uid);
+
+            if (
+                $normalizedUid === '' ||
+                $normalizedUid === '0'
+            ) {
+                $this->skipped++;
+                $this->skippedReasons['invalid_uid']++;
+                continue;
+            }
+
+            // =================================================
+            // CARI PEGAWAI BERDASARKAN UID MESIN BARU
+            // =================================================
+
+            $employee = $employeesByDeviceUid[$normalizedUid] ?? null;
+
+            if (!$employee) {
+                $this->missingUids[$rawUid] = true;
+            }
+
+            // =================================================
+            // PROSES KOLOM TANGGAL
+            // =================================================
+
+            foreach ($header as $columnIndex => $dayRaw) {
+
+                // Kolom 0, 1, 2:
+                // Employee ID, Name, Department.
+                if ($columnIndex < 3) {
+                    continue;
+                }
+
+                $dayRaw = trim(
+                    (string) ($dayRaw ?? '')
+                );
+
+                if (
+                    $dayRaw === '' ||
+                    !ctype_digit($dayRaw)
+                ) {
+                    continue;
+                }
+
+                $day = (int) $dayRaw;
+
+                if (!checkdate($month, $day, $year)) {
+                    continue;
+                }
+
+                $cell = $row[$columnIndex] ?? null;
+
+                if (
+                    $cell === null ||
+                    trim((string) $cell) === ''
+                ) {
+                    continue;
+                }
+
+                // =================================================
+                // AMBIL SEMUA JAM DALAM SATU CELL
+                //
+                // Contoh:
+                // 07:27
+                // 09:33
+                // 11:31
+                // 15:36
+                //
+                // Mendukung H:mm, HH:mm, dan HH:mm:ss.
+                // =================================================
+
+                $cellText = (string) $cell;
+
+                // Jika Excel menyimpan satu waktu sebagai serial.
+                if (
+                    is_numeric($cell) &&
+                    (float) $cell >= 0 &&
+                    (float) $cell < 1
+                ) {
+                    try {
+                        $cellText =
+                            \PhpOffice\PhpSpreadsheet\Shared\Date
+                                ::excelToDateTimeObject((float) $cell)
+                                ->format('H:i:s');
+                    } catch (\Throwable $e) {
+                        $this->skipped++;
+                        $this->skippedReasons['invalid_datetime']++;
+                        continue;
+                    }
+                }
+
+                preg_match_all(
+                    '/(?<!\d)(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?!\d)/',
+                    $cellText,
+                    $matches
+                );
+
+                $rawTimes = $matches[0] ?? [];
+
+                if (empty($rawTimes)) {
+                    $this->skipped++;
+                    $this->skippedReasons['invalid_datetime']++;
+                    continue;
+                }
+
+                $date = sprintf(
+                    '%04d-%02d-%02d',
+                    $year,
+                    $month,
+                    $day
+                );
+
+                // =================================================
+                // NORMALISASI JAM DAN HAPUS DUPLIKAT DALAM CELL
+                // =================================================
+
+                $times = [];
+
+                foreach ($rawTimes as $time) {
+
+                    try {
+
+                        $normalizedTime = Carbon::parse(
+                            $date . ' ' . $time
+                        )->format('H:i:s');
+
+                        $times[] = $normalizedTime;
+
+                    } catch (\Throwable $e) {
+
+                        $this->skipped++;
+                        $this->skippedReasons['invalid_datetime']++;
+                    }
+                }
+
+                $rawCount = count($times);
+
+                $times = array_values(
+                    array_unique($times)
+                );
+
+                $duplicateInCell = $rawCount - count($times);
+
+                if ($duplicateInCell > 0) {
+                    $this->duplicates += $duplicateInCell;
+                }
+
+                // =================================================
+                // PEGAWAI TIDAK DITEMUKAN
+                // =================================================
+
+                if (!$employee) {
+                    $this->skipped += count($times);
+                    continue;
+                }
+
+                // =================================================
+                // SIMPAN RAW SCAN
+                //
+                // APPEND + DEDUPLICATE.
+                // TIDAK ADA DELETE DATA LAMA.
+                // =================================================
+
+                foreach ($times as $time) {
+
+                    $scanTime = $date . ' ' . $time;
+
+                    $log = AttendanceLog::firstOrCreate(
+                        [
+                            'employee_id' => $employee->id,
+                            'scan_time' => $scanTime,
+                        ],
+                        [
+                            'uid' => $uid,
+                            'unit_id' => self::UM_UNIT_ID,
+                        ]
+                    );
+
+                    if ($log->wasRecentlyCreated) {
+
+                        $this->insertedLogs++;
+
+                    } else {
+
+                        $this->duplicates++;
+                    }
+                }
+            }
+        }
+    }
+
 
     private function importSmaMatrix(
     string $path

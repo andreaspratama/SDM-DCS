@@ -277,33 +277,41 @@
 
                         @endif
 
-                        {{-- Pengaturan Cuti --}}
+                        
+                        {{-- Pengaturan Cuti Tahunan --}}
                         @if($isAdmin)
 
                             <li class="nav-item">
-
                                 <a
                                     href="{{ route('annualLeaveAdmin.statistics') }}"
                                     class="nav-link {{
-                                        request()->routeIs(
-                                            'annualLeaveAdmin.*'
-                                        )
+                                        request()->routeIs('annualLeaveAdmin.*')
                                             ? 'active'
                                             : ''
                                     }}"
                                 >
-
-                                    <i class="nav-icon bi bi-collection-play-fill"></i>
-
-                                    <p>
-                                        Pengaturan Cuti
-                                    </p>
-
+                                    <i class="nav-icon bi bi-calendar2-heart"></i>
+                                    <p>Pengaturan Cuti Tahunan</p>
                                 </a>
+                            </li>
 
+                            {{-- Pengaturan Cuti Khusus --}}
+                            <li class="nav-item">
+                                <a
+                                    href="{{ route('specialLeaveAdmin.index') }}"
+                                    class="nav-link {{
+                                        request()->routeIs('specialLeaveAdmin.*')
+                                            ? 'active'
+                                            : ''
+                                    }}"
+                                >
+                                    <i class="nav-icon bi bi-calendar2-heart"></i>
+                                    <p>Pengaturan Cuti Khusus</p>
+                                </a>
                             </li>
 
                         @endif
+
 
                     </ul>
 

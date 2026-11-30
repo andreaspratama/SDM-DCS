@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Employee;
 use App\Models\EmployeeAnnualLeave;
 use App\Models\LeavePeriod;
+use App\Services\SpecialLeaveService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -277,12 +278,17 @@ class AnnualLeaveAdminController extends Controller
                 'Tahun ajaran berhasil dibuat. Periode belum aktif; aktifkan saat sudah siap digunakan.'
             );
     }
-
-    public function activatePeriod(LeavePeriod $period)
-    {
+    
+    public function activatePeriod(
+        LeavePeriod $period,
+        SpecialLeaveService $specialLeaveService
+    ) {
         $this->ensureAdmin();
 
-        DB::transaction(function () use ($period) {
+        DB::transaction(function () use (
+            $period,
+            $specialLeaveService
+        ) {
             // Kunci periode yang akan diaktifkan.
             $target = LeavePeriod::query()
                 ->whereKey($period->id)
@@ -297,13 +303,29 @@ class AnnualLeaveAdminController extends Controller
             $target->update([
                 'is_active' => true,
             ]);
+
+            // Berikan jatah Cuti Khusus kepada seluruh pegawai aktif.
+            Employee::query()
+                ->where('is_active', true)
+                ->chunkById(200, function ($employees) use (
+                    $target,
+                    $specialLeaveService
+                ) {
+                    foreach ($employees as $employee) {
+                        $specialLeaveService->ensureEntitlement(
+                            $employee,
+                            $target
+                        );
+                    }
+                });
         });
 
         return redirect()
             ->route('annualLeaveAdmin.periods')
             ->with(
                 'success',
-                'Periode ' . $period->name . ' berhasil diaktifkan. Periode sebelumnya tetap tersimpan.'
+                'Periode ' . $period->name .
+                ' berhasil diaktifkan. Jatah Cuti Khusus pegawai aktif juga telah disiapkan.'
             );
     }
 

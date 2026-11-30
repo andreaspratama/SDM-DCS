@@ -17,6 +17,7 @@ use App\Http\Controllers\WorkScheduleController;
 use App\Http\Controllers\WorkScheduleAssignmentController;
 use App\Http\Controllers\EmployeeWorkScheduleController;
 use App\Http\Controllers\AnnualLeaveAdminController;
+use App\Http\Controllers\SpecialLeaveAdminController;
 
 // Route::get('/', function () {
 //     return view('welcome');
@@ -127,5 +128,17 @@ Route::prefix('admin')
         Route::get('/annual-leave/periods', [AnnualLeaveAdminController::class, 'periods'])->name('annualLeaveAdmin.periods');
         Route::post('/annual-leave/periods', [AnnualLeaveAdminController::class, 'storePeriod'])->name('annualLeaveAdmin.periods.store');
         Route::post('/annual-leave/periods/{period}/activate', [AnnualLeaveAdminController::class, 'activatePeriod'])->name('annualLeaveAdmin.periods.activate');
+
+        // =====================================================
+        // KELOLA CUTI KHUSUS
+        // =====================================================
+        Route::get('/special-leave', [SpecialLeaveAdminController::class, 'index'])
+            ->name('specialLeaveAdmin.index');
+
+        Route::get('/special-leave/statistics', [SpecialLeaveAdminController::class, 'statistics'])
+            ->name('specialLeaveAdmin.statistics');
+
+        Route::get('/special-leave/statistics/{employee}/history', [SpecialLeaveAdminController::class, 'history'])
+            ->name('specialLeaveAdmin.history');
 
     });

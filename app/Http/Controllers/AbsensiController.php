@@ -20,6 +20,7 @@ use App\Services\AttendanceFileImportService;
 use App\Services\WorkCalendarService;
 use App\Services\EmployeeUnitService;
 use App\Services\AnnualLeaveService;
+use App\Services\SpecialLeaveService;
 
 class AbsensiController extends Controller
 {
@@ -464,6 +465,7 @@ class AbsensiController extends Controller
                     'Izin Tidak Masuk',
                     'Sakit',
                     'Cuti Tahunan',
+                    'Cuti Khusus',
                     'Pernikahan Pegawai',
                     'Pernikahan Anak Pegawai',
                     'Istri Pegawai Melahirkan / Gugur Kandungan',
@@ -3474,6 +3476,13 @@ class AbsensiController extends Controller
 
             });
 
+            // Tanggal yang sudah memiliki scan dari mesin baru UM
+            $tanggalDenganLogMesinBaruUm = $logs
+                ->filter(fn ($log) => (int) $log->unit_id === 1)
+                ->map(fn ($log) => $log->parsed_time->format('Y-m-d'))
+                ->unique()
+                ->flip();
+
 
         // =====================================================
         // GROUP EMPLOYEE + TANGGAL
@@ -3522,6 +3531,27 @@ class AbsensiController extends Controller
 
             if (!$employee) {
                 continue;
+            }
+
+            // KHUSUS UM: jika tanggal tersebut sudah menggunakan mesin baru,
+            // abaikan seluruh raw log mesin lama.
+            $unitIdPadaTanggal = $employeeUnitService->getUnitId(
+                $employee,
+                $tanggal
+            );
+
+            if (
+                (int) $unitIdPadaTanggal === 1
+                && $tanggalDenganLogMesinBaruUm->has($tanggal)
+                && $tanggal > '2026-11-09'
+            ) {
+                $items = $items
+                    ->where('unit_id', 1)
+                    ->values();
+
+                if ($items->isEmpty()) {
+                    continue;
+                }
             }
 
 
@@ -4216,6 +4246,7 @@ class AbsensiController extends Controller
         Request $request,
         ApprovalResolverService $approvalResolver,
         AnnualLeaveService $annualLeaveService,
+        SpecialLeaveService $specialLeaveService,
         string $token
     ) {
         // =====================================================
@@ -4258,6 +4289,7 @@ class AbsensiController extends Controller
 
             // Cuti
             'Cuti Tahunan',
+            'Cuti Khusus',
 
             // Izin khusus / kepegawaian
             'Pernikahan Pegawai',
@@ -4607,6 +4639,35 @@ class AbsensiController extends Controller
                     ->withErrors([
                         'date_end' =>
                             'Sisa cuti tahunan hanya '
+                            . $leaveData['balance']
+                            . ' hari, sedangkan rentang yang dipilih '
+                            . 'membutuhkan '
+                            . $leaveData['working_days']
+                            . ' hari kerja.',
+                    ])
+                    ->withInput();
+            }
+        }
+
+        // =====================================================
+        // VALIDASI CUTI KHUSUS
+        // =====================================================
+        if ($type === 'Cuti Khusus') {
+
+            $leaveData = $specialLeaveService->validateRequest(
+                $employee,
+                $validated['date_start'],
+                $validated['date_end']
+            );
+
+            if (
+                $leaveData['balance']
+                < $leaveData['working_days']
+            ) {
+                return back()
+                    ->withErrors([
+                        'date_end' =>
+                            'Sisa Cuti Khusus hanya '
                             . $leaveData['balance']
                             . ' hari, sedangkan rentang yang dipilih '
                             . 'membutuhkan '
