@@ -3378,6 +3378,7 @@ class AbsensiController extends Controller
     }
 
     public function process(
+        Request $request,
         EmployeeScheduleService $scheduleService,
         WorkCalendarService $calendarService,
         EmployeeUnitService $employeeUnitService
@@ -3449,11 +3450,24 @@ class AbsensiController extends Controller
 
 
         // =====================================================
-        // AMBIL SEMUA RAW LOG
+        // AMBIL RAW LOG
         // =====================================================
-        $logs = AttendanceLog::whereNotNull(
-            'employee_id'
-        )->get();
+        $scope = $request->query('scope');
+
+        if ($scope !== 'um_nov_2026') {
+            abort(400, 'Scope Process tidak valid.');
+        }
+
+        $employeeIds = Employee::where('unit_id', 1)
+            ->select('id');
+
+        $logs = AttendanceLog::whereNotNull('employee_id')
+            ->whereIn('employee_id', $employeeIds)
+            ->whereBetween('scan_time', [
+                '2026-11-01 00:00:00',
+                '2026-11-30 23:59:59',
+            ])
+            ->get();
 
 
         // =====================================================
