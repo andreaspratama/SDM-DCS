@@ -738,7 +738,7 @@ class AttendancePermissionApprovalController extends Controller
                                 return
                                     '<div style="color:#0d6efd;font-weight:600;">'
                                     . '<i class="fa-solid fa-car-side me-1"></i>'
-                                    . 'Dinas Sementara'
+                                    . 'Tugas Keluar Sementara'
                                     . '</div>'
                                     . '<div class="small text-muted">'
                                     . e(substr($permission->time_start, 0, 5))
@@ -749,7 +749,7 @@ class AttendancePermissionApprovalController extends Controller
 
                             return
                                 '<span class="text-muted">'
-                                . 'Jam dinas belum diisi'
+                                . 'Jam keluar belum diisi'
                                 . '</span>';
                         }
 
