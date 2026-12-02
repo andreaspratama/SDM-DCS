@@ -724,9 +724,9 @@ class AttendancePermissionApprovalController extends Controller
                     $type = $permission->type;
 
                     // -----------------------------------------
-                    // PERGI DINAS
+                    // TUGAS KELUAR
                     // -----------------------------------------
-                    if ($type === 'Pergi Dinas') {
+                    if ($type === 'Tugas Keluar') {
 
                         // Dinas sementara dengan jam keluar dan kembali
                         if ($permission->dinas_mode === 'parsial') {
@@ -753,21 +753,21 @@ class AttendancePermissionApprovalController extends Controller
                                 . '</span>';
                         }
 
-                        // Dinas satu hari penuh
+                        // Tugas Keluar Sehari Penuh
                         if ($permission->dinas_mode === 'sehari') {
                             return
                                 '<span style="color:#198754;font-weight:600;">'
                                 . '<i class="fa-solid fa-calendar-day me-1"></i>'
-                                . 'Dinas Sehari Penuh'
+                                . 'Tugas Keluar Sehari Penuh'
                                 . '</span>';
                         }
 
-                        // Dinas beberapa hari
+                        // Tugas Keluar Beberapa Hari
                         if ($permission->dinas_mode === 'beberapa_hari') {
                             return
                                 '<span style="color:#198754;font-weight:600;">'
                                 . '<i class="fa-solid fa-calendar-days me-1"></i>'
-                                . 'Dinas Beberapa Hari'
+                                . 'Tugas Keluar Beberapa Hari'
                                 . '</span>';
                         }
 

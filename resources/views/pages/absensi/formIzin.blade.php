@@ -301,19 +301,19 @@
                             Sakit
                         </option>
                     
-                    {{-- DINAS --}}
+                    {{-- TUGAS KELUAR --}}
 
                     </optgroup>
 
-                        <optgroup label="Dinas">
+                        <optgroup label="Tugas Keluar">
 
                         <option
-                            value="Pergi Dinas"
+                            value="Tugas Keluar"
                             @selected(
-                                old('type') === 'Pergi Dinas'
+                                old('type') === 'Tugas Keluar'
                             )
                         >
-                            Pergi Dinas
+                            Tugas Keluar
                         </option>
 
                     </optgroup>
@@ -415,7 +415,7 @@
 
                 <div id="dinasModeWrapper" class="hidden">
                     <label class="text-sm font-semibold text-gray-600">
-                        Durasi Dinas
+                        Durasi Tugas
                     </label>
 
                     <select
@@ -423,27 +423,27 @@
                         id="dinas_mode"
                         class="w-full mt-2 p-3 rounded-xl border border-gray-200"
                     >
-                        <option value="">Pilih durasi dinas</option>
+                        <option value="">Pilih durasi tugas</option>
 
                         <option
                             value="parsial"
                             @selected(old('dinas_mode') === 'parsial')
                         >
-                            Dinas sementara (jam keluar dan kembali)
+                            Tugas keluar sementara (jam keluar dan kembali)
                         </option>
 
                         <option
                             value="sehari"
                             @selected(old('dinas_mode') === 'sehari')
                         >
-                            Dinas sehari penuh
+                            Tugas keluar sehari penuh
                         </option>
 
                         <option
                             value="beberapa_hari"
                             @selected(old('dinas_mode') === 'beberapa_hari')
                         >
-                            Dinas beberapa hari
+                            Tugas keluar beberapa hari
                         </option>
                     </select>
                 </div>
@@ -838,12 +838,12 @@
         // =================================================
         function updateForm() {
             const value = type.value;
-            const modeDinas = value === 'Pergi Dinas' ? dinasMode.value : '';
+            const modeDinas = value === 'Tugas Keluar' ? dinasMode.value : '';
 
             const isKeluar = value === 'Izin Keluar Sementara';
             const isTerlambat = value === 'Izin Terlambat';
             const isPulangAwal = value === 'Izin Pulang Awal';
-            const isDinas = value === 'Pergi Dinas';
+            const isDinas = value === 'Tugas Keluar';
 
             const isDinasParsial = isDinas && modeDinas === 'parsial';
             const isDinasSehari = isDinas && modeDinas === 'sehari';
@@ -893,7 +893,7 @@
             // =================================================
             // SATU TANGGAL
             // Izin keluar, terlambat, pulang awal,
-            // dan dinas parsial/sehari.
+            // dan tugas keluar parsial/sehari.
             // =================================================
             if (isSingleDate) {
                 dateStartLabel.textContent = 'Tanggal';
@@ -922,7 +922,7 @@
             }
 
             // =================================================
-            // PERGI DINAS
+            // TUGAS KELUAR
             // =================================================
             else if (isDinas) {
                 if (isDinasParsial) {
@@ -938,18 +938,18 @@
                     permissionInfo.textContent =
                         'Dinas sementara berlaku untuk satu tanggal. Isi jam keluar dan jam kembali.';
                 } else if (isDinasSehari) {
-                    // Dinas sehari penuh: satu tanggal tanpa jam.
+                    // Tugas Keluar sehari penuh: satu tanggal tanpa jam.
                     permissionInfo.textContent =
-                        'Dinas sehari penuh berlaku untuk satu tanggal. Jam keluar dan jam kembali tidak perlu diisi.';
+                        'Tugas Keluar sehari penuh berlaku untuk satu tanggal. Jam keluar dan jam kembali tidak perlu diisi.';
                 } else if (isDinasBeberapaHari) {
-                    // Dinas beberapa hari: rentang tanggal tanpa jam.
+                    // Tugas Keluar beberapa hari: rentang tanggal tanpa jam.
                     dateStartLabel.textContent = 'Tanggal Mulai';
 
                     dateEndWrapper.classList.remove('hidden');
                     dateEnd.required = true;
 
                     permissionInfo.textContent =
-                        'Dinas beberapa hari menggunakan tanggal mulai dan tanggal selesai. Jam tidak perlu diisi.';
+                        'Tugas Keluar beberapa hari menggunakan tanggal mulai dan tanggal selesai. Jam tidak perlu diisi.';
                 } else {
                     permissionInfo.textContent =
                         'Pilih durasi dinas terlebih dahulu.';
@@ -1029,13 +1029,13 @@
         // =================================================
         dateStart.addEventListener('change', function () {
             const value = type.value;
-            const mode = value === 'Pergi Dinas' ? dinasMode.value : '';
+            const mode = value === 'Tugas Keluar' ? dinasMode.value : '';
 
             const isSingleDate =
                 value === 'Izin Keluar Sementara' ||
                 value === 'Izin Terlambat' ||
                 value === 'Izin Pulang Awal' ||
-                (value === 'Pergi Dinas' &&
+                (value === 'Tugas Keluar' &&
                     (mode === 'parsial' || mode === 'sehari'));
 
             if (isSingleDate) {

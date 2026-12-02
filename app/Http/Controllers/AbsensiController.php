@@ -484,8 +484,8 @@ class AbsensiController extends Controller
                         && empty($permission->time_end);
                 }
 
-                // Pergi Dinas berdasarkan mode
-                if ($type === 'Pergi Dinas') {
+                // Tugas Keluar berdasarkan mode
+                if ($type === 'Tugas Keluar') {
                     return in_array(
                         $permission->dinas_mode,
                         ['sehari', 'beberapa_hari'],
@@ -4284,8 +4284,8 @@ class AbsensiController extends Controller
             'Izin Tidak Masuk',
             'Sakit',
 
-            // Dinas
-            'Pergi Dinas',
+            // Tugas Keluar
+            'Tugas Keluar',
 
             // Cuti
             'Cuti Tahunan',
@@ -4305,7 +4305,7 @@ class AbsensiController extends Controller
 
         $dinasMode = $request->input('dinas_mode');
 
-        if ($type === 'Pergi Dinas') {
+        if ($type === 'Tugas Keluar') {
             $request->validate([
                 'dinas_mode' => [
                     'required',
@@ -4369,7 +4369,7 @@ class AbsensiController extends Controller
             ],
             true
         ) || (
-            $type === 'Pergi Dinas'
+            $type === 'Tugas Keluar'
             && $dinasMode === 'parsial'
         );
 
@@ -4407,7 +4407,7 @@ class AbsensiController extends Controller
         if (
             $type === 'Izin Keluar Sementara'
             || (
-                $type === 'Pergi Dinas'
+                $type === 'Tugas Keluar'
                 && $dinasMode === 'parsial'
             )
         ) {
@@ -4803,7 +4803,7 @@ class AbsensiController extends Controller
                 $type,
             
             'dinas_mode' =>
-                $type === 'Pergi Dinas'
+                $type === 'Tugas Keluar'
                     ? $dinasMode
                     : null,
 
