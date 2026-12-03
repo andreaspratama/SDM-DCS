@@ -158,7 +158,7 @@
                         text-gray-600
                     "
                 >
-                    Nama Karyawan
+                    Nama Guru / Karyawan
                 </label>
 
 
@@ -179,7 +179,7 @@
                 >
 
                     <option value="">
-                        Pilih karyawan
+                        -- Pilih Guru / Karyawan --
                     </option>
 
 
@@ -238,7 +238,7 @@
                 >
 
                     <option value="">
-                        Pilih jenis izin
+                        -- Pilih jenis izin --
                     </option>
 
 
